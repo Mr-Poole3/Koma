@@ -36,6 +36,10 @@ final class SchemeHandler: NSObject, WKURLSchemeHandler {
     private var stopped: Set<ObjectIdentifier> = []
 
     func webView(_ webView: WKWebView, start task: WKURLSchemeTask) {
+        lock.lock()
+        stopped.remove(ObjectIdentifier(task as AnyObject))
+        lock.unlock()
+
         guard let url = task.request.url else { finish(task, nil); return }
         let target = Self.resolve(url)
         NSLog("[Scheme] \(url.scheme ?? "?"):// → \(target.absoluteString)")

@@ -20,6 +20,7 @@ final class TieredImageCoordinator {
 
     private let io = DispatchQueue(label: "local.selfuse.tiered.image.io", qos: .utility)
     private let timer = DispatchQueue(label: "local.selfuse.tiered.timer", qos: .utility)
+    private let stateLock = NSLock()
     private var inflight: [String: [(Data?) -> Void]] = [:]
     private let memCache: NSCache<NSString, NSData> = {
         let c = NSCache<NSString, NSData>()
@@ -40,7 +41,7 @@ final class TieredImageCoordinator {
         return d
     }()
 
-    private lazy var session: URLSession = {
+    private let session: URLSession = {
         let cfg = URLSessionConfiguration.default
         cfg.requestCachePolicy = .reloadIgnoringLocalCacheData
         cfg.timeoutIntervalForRequest = 15
@@ -48,14 +49,20 @@ final class TieredImageCoordinator {
         return URLSession(configuration: cfg, delegate: PinnedDelegate(), delegateQueue: nil)
     }()
 
-    func focus(anchor: String) { focusedAnchor = anchor }
+    func focus(anchor: String) {
+        stateLock.lock()
+        focusedAnchor = anchor
+        stateLock.unlock()
+    }
 
     /// 页面 image_tier_init：[allUris, anchorIndex, t1Uris, t2Uris]
     /// 首图必须最先落地，否则用户看到的是空白滚动区。
     func beginChapter(all: [String], anchor: Int, t1: [String], t2: [String]) {
+        stateLock.lock()
         chapterAll = all
         chapterAnchor = anchor
-        if anchor < all.count { focusedAnchor = all[anchor] }
+        if anchor >= 0 && anchor < all.count { focusedAnchor = all[anchor] }
+        stateLock.unlock()
         let t1urls = t1.compactMap { URL(string: $0) }
         let t2urls = t2.compactMap { URL(string: $0) }
         NSLog("[Tier] init all=\(all.count) anchor=\(anchor) t1=\(t1urls.count) t2=\(t2urls.count)")
@@ -69,8 +76,10 @@ final class TieredImageCoordinator {
     /// 页面 image_tier_focus：[t1Uris, t2Uris, anchorIndex]
     /// 滚动时反复下发，只做去重后的增量预取。
     func focus(t1: [String], t2: [String], anchor: Int) {
+        stateLock.lock()
         chapterAnchor = anchor
-        if anchor < chapterAll.count { focusedAnchor = chapterAll[anchor] }
+        if anchor >= 0 && anchor < chapterAll.count { focusedAnchor = chapterAll[anchor] }
+        stateLock.unlock()
         let fresh1 = t1.compactMap { URL(string: $0) }.filter { cached($0.absoluteString) == nil }
         if !fresh1.isEmpty { prefetch(fresh1) }
         if !NetworkCondition.shared.isCellular {
@@ -92,7 +101,10 @@ final class TieredImageCoordinator {
     /// 当前焦点图（页面上第一张未完成的图）。预取时优先把它和其后若干张提到队首，
     /// 对应原 App 的 `image_tier_focus anchor=` 日志与 `com.z / bzmh.tiered.t3.prefetch` 队列。
     func prioritized(_ urls: [URL]) -> [URL] {
-        guard let anchor = focusedAnchor, !anchor.isEmpty else { return urls }
+        stateLock.lock()
+        let anchor = focusedAnchor
+        stateLock.unlock()
+        guard let anchor, !anchor.isEmpty else { return urls }
         guard let idx = urls.firstIndex(where: { $0.absoluteString.contains(anchor) }) else { return urls }
         return Array(urls[idx...]) + Array(urls[..<idx])
     }
@@ -173,9 +185,13 @@ final class TieredImageCoordinator {
         }
 
         func start(completion: @escaping (Data?) -> Void) {
+            finishLock.lock()
             self.completion = completion
             self.selfRetain = self
-            fireTier(currentTier)
+            let initialTier = currentTier
+            finishLock.unlock()
+
+            fireTier(initialTier)
             // 兜底总超时，避免全部节点无 HTTP 响应时无限挂起
             coordinator.timer.asyncAfter(deadline: .now() + .seconds(15)) { [weak self] in
                 self?.cancelAll(nil)
@@ -183,7 +199,11 @@ final class TieredImageCoordinator {
         }
 
         private func fireTier(_ tier: Int) {
-            guard !finished else { return }
+            finishLock.lock()
+            let alreadyFinished = finished
+            finishLock.unlock()
+            guard !alreadyFinished else { return }
+
             var nodes = coordinator.tiers()[tier] ?? []
             if tier >= maxTier, let origHost = url.host, !origHost.isEmpty,
                !nodes.contains(where: { $0.host == origHost }) {
@@ -193,32 +213,56 @@ final class TieredImageCoordinator {
             var budget = min(p.attempts(tier), max(1, nodes.count))
 
             // 先发 T1 首选节点；只在 900ms 仍未回包时再对冲/升档，避免同时发 6 份请求挤爆带宽
-            for node in nodes.prefix(1) where budget > 0 {
-                let id = node.ip.map { "\(node.host)@\($0)" } ?? node.host
-                guard !attempted.contains(id) else { continue }
-                attempted.insert(id)
-                budget -= 1
+            var initialNodes: [HostResolver.TierNode] = []
+            finishLock.lock()
+            if !finished {
+                for node in nodes.prefix(1) where budget > 0 {
+                    let id = node.ip.map { "\(node.host)@\($0)" } ?? node.host
+                    guard !attempted.contains(id) else { continue }
+                    attempted.insert(id)
+                    budget -= 1
+                    initialNodes.append(node)
+                }
+            }
+            finishLock.unlock()
+            for node in initialNodes {
                 launch(node, tier: tier)
             }
 
             let hedgeDelay = max(p.t1HedgeDelayMs, 900)
             coordinator.timer.asyncAfter(deadline: .now() + .milliseconds(hedgeDelay)) { [weak self] in
-                guard let self, !self.finished else { return }
-                for node in nodes {
-                    let id = node.ip.map { "\(node.host)@\($0)" } ?? node.host
-                    if !self.attempted.contains(id) {
-                        self.attempted.insert(id)
-                        self.launch(node, tier: tier)
-                        break
+                guard let self else { return }
+                var nextNode: HostResolver.TierNode?
+                self.finishLock.lock()
+                if !self.finished {
+                    for node in nodes {
+                        let id = node.ip.map { "\(node.host)@\($0)" } ?? node.host
+                        if !self.attempted.contains(id) {
+                            self.attempted.insert(id)
+                            nextNode = node
+                            break
+                        }
                     }
+                }
+                self.finishLock.unlock()
+                if let nextNode {
+                    self.launch(nextNode, tier: tier)
                 }
             }
 
             let upgradeDelay = max(p.upgradeHedgeDelayMs, 950)
             coordinator.timer.asyncAfter(deadline: .now() + .milliseconds(upgradeDelay)) { [weak self] in
-                guard let self, !self.finished, tier < self.maxTier else { return }
-                self.currentTier = tier + 1
-                self.fireTier(tier + 1)
+                guard let self else { return }
+                var shouldUpgrade = false
+                self.finishLock.lock()
+                if !self.finished && tier < self.maxTier {
+                    self.currentTier = tier + 1
+                    shouldUpgrade = true
+                }
+                self.finishLock.unlock()
+                if shouldUpgrade {
+                    self.fireTier(tier + 1)
+                }
             }
         }
 
@@ -236,7 +280,15 @@ final class TieredImageCoordinator {
             let task = coordinator.session.dataTask(with: req) { [weak self] data, resp, _ in
                 self?.handle(data: data, response: resp, node: node)
             }
+
+            finishLock.lock()
+            if finished {
+                finishLock.unlock()
+                return
+            }
             tasks.append(task)
+            finishLock.unlock()
+
             task.resume()
         }
 
@@ -261,11 +313,13 @@ final class TieredImageCoordinator {
             completion = nil
             let activeTasks = tasks
             tasks.removeAll()
+            let keepAlive = selfRetain
+            selfRetain = nil
             finishLock.unlock()
 
             activeTasks.forEach { $0.cancel() }
             cb?(data)
-            selfRetain = nil
+            _ = keepAlive
         }
     }
 
@@ -342,6 +396,7 @@ final class PinnedDelegate: NSObject, URLSessionDelegate {
 /// 章节预取：页面发 prefetch_chapter 时把后续章节的图片 URL 先算出来并预热
 final class ChapterPrefetch {
     static let shared = ChapterPrefetch()
+    private let lock = NSLock()
     private var didWarm = Set<String>()
 
     /// content_event: ['image_loaded', index, total] —— 用于判断是否已读到章节末尾
@@ -351,8 +406,10 @@ final class ChapterPrefetch {
 
     func warm(comic: String, section: String, chapter: String) {
         let key = "\(comic)/\(section)/\(chapter)"
-        guard !didWarm.contains(key) else { return }
-        didWarm.insert(key)
+        lock.lock()
+        let fresh = didWarm.insert(key).inserted
+        lock.unlock()
+        guard fresh else { return }
         NSLog("[Prefetch] warm \(key)")
 
         guard NetworkCondition.shared.allowsPrefetch else { return }
@@ -392,7 +449,7 @@ final class CoverPrefetch {
     private var done = Set<String>()
     private let lock = NSLock()
 
-    private lazy var session: URLSession = {
+    private let session: URLSession = {
         let cfg = URLSessionConfiguration.default
         cfg.timeoutIntervalForRequest = 20
         cfg.httpMaximumConnectionsPerHost = 6      // HTTP/1.1 同域最多 6 条，再多也排队

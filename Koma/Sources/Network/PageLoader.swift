@@ -38,7 +38,7 @@ final class PageLoader {
         let at: Date
     }
 
-    private lazy var session: URLSession = {
+    private let session: URLSession = {
         let cfg = URLSessionConfiguration.default
         cfg.urlCache = URLCache.shared
         cfg.requestCachePolicy = .useProtocolCachePolicy

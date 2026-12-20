@@ -48,13 +48,24 @@ final class HostResolver {
         }
     }
 
-    private(set) var policy = Policy()
-    private(set) var pageHosts: [String] = []
-    private(set) var resHosts: [String] = []
-    private(set) var tiers: [Int: [TierNode]] = [:]
-    private(set) var referer = "https://ioscn.baozimh.com/"
-    private(set) var lastUpdated: Date?
-    private(set) var health: [String: Int] = [:]      // host -> 连续失败次数
+    private let stateLock = NSLock()
+    private var _policy = Policy()
+    private var _pageHosts: [String] = []
+    private var _resHosts: [String] = []
+    private var _tiers: [Int: [TierNode]] = [:]
+    private var _referer = "https://ioscn.baozimh.com/"
+    private var _lastUpdated: Date?
+    private var _health: [String: Int] = [:]      // host -> 连续失败次数
+    private var _homePath = HostResolver.fallbackHomePath
+
+    var policy: Policy { stateLock.lock(); defer { stateLock.unlock() }; return _policy }
+    var pageHosts: [String] { stateLock.lock(); defer { stateLock.unlock() }; return _pageHosts }
+    var resHosts: [String] { stateLock.lock(); defer { stateLock.unlock() }; return _resHosts }
+    var tiers: [Int: [TierNode]] { stateLock.lock(); defer { stateLock.unlock() }; return _tiers }
+    var referer: String { stateLock.lock(); defer { stateLock.unlock() }; return _referer }
+    var lastUpdated: Date? { stateLock.lock(); defer { stateLock.unlock() }; return _lastUpdated }
+    var health: [String: Int] { stateLock.lock(); defer { stateLock.unlock() }; return _health }
+    var homePath: String { stateLock.lock(); defer { stateLock.unlock() }; return _homePath }
 
     static let configBase = "https://ioscn1.baozimh.com/baozimhapp/conf"
     /// 兜底入口（线上实测可用节点）：
@@ -76,9 +87,9 @@ final class HostResolver {
         //       ioscn2.* 证书签发者 "Internet Widgits Pty Ltd"（mitmproxy 自签），ATS -9802
         //       ioscn3.* → 502 166B
         // 只留实测可用的两个，探测不再是赌博。
-        pageHosts = ["ioscn1.baozimh.com", "ioscn1.bzmgapp.com"]
-        resHosts = ["ascn-a1.bzcdn.net", "ascn-a1.linkdatas.com"]
-        tiers = [
+        _pageHosts = ["ioscn1.baozimh.com", "ioscn1.bzmgapp.com"]
+        _resHosts = ["ascn-a1.bzcdn.net", "ascn-a1.linkdatas.com"]
+        _tiers = [
             1: [TierNode(host: "ascn-t1-a1.bzcdn.net", ip: nil),
                 TierNode(host: "ascn-t1-a1.linkdatas.com", ip: "138.128.192.110")],
             2: [TierNode(host: "ascn-t2-a1.bzcdn.net", ip: nil),
@@ -97,13 +108,14 @@ final class HostResolver {
         let group = DispatchGroup()
         var bodies: [String: String] = [:]
         let lock = NSLock()
+        let currentReferer = referer
 
         for name in names {
             guard let url = URL(string: "\(HostResolver.configBase)/\(name)") else { continue }
             group.enter()
             var req = URLRequest(url: url)
             req.timeoutInterval = 8
-            Self.signed(&req, referer: referer)
+            Self.signed(&req, referer: currentReferer)
             URLSession.shared.dataTask(with: req) { data, _, _ in
                 defer { group.leave() }
                 guard let data, let text = String(data: data, encoding: .utf8), !text.isEmpty else { return }
@@ -119,34 +131,45 @@ final class HostResolver {
     }
 
     private func apply(_ bodies: [String: String]) {
-        if let t = bodies["res_tier_list.conf"] { parseTier(t) }
-        if let a = bodies["app_config.conf"] { parseAppConfig(a) }
-        if let p = bodies["page_host_list.conf"] {
-            let parsed = parseHostList(p)
+        let basePolicy = policy
+        let parsedTier = bodies["res_tier_list.conf"].map { parseTier($0, basePolicy: basePolicy) }
+        let parsedReferer = bodies["app_config.conf"].flatMap { parseAppConfig($0) }
+        let parsedPageHosts = bodies["page_host_list.conf"].map { parseHostList($0) }
+        let parsedResHosts = bodies["res_host_list.conf"].map { parseHostList($0) }
+
+        stateLock.lock()
+        if let parsedTier {
+            _policy = parsedTier.policy
+            if !parsedTier.tiers.isEmpty { _tiers = parsedTier.tiers }
+        }
+        if let parsedReferer {
+            _referer = parsedReferer
+        }
+        if let parsedPageHosts, !parsedPageHosts.isEmpty {
             // 线上格式若与包内不同导致解析为空，保留包内默认值，绝不把 pageHosts 清空
-            if !parsed.isEmpty { pageHosts = parsed }
+            _pageHosts = parsedPageHosts
         }
-        if let r = bodies["res_host_list.conf"] {
-            let parsed = parseHostList(r)
-            if !parsed.isEmpty { resHosts = parsed }
+        if let parsedResHosts, !parsedResHosts.isEmpty {
+            _resHosts = parsedResHosts
         }
-        lastUpdated = Date()
-        health.removeAll()
+        _lastUpdated = Date()
+        _health.removeAll()
+        stateLock.unlock()
     }
 
-    private func parseAppConfig(_ text: String) {
+    private func parseAppConfig(_ text: String) -> String? {
         // 形如 {"update_values":{"referer":"https://ioscn.baozimh.com/"}} 或 ini
         if let d = text.data(using: .utf8),
            let obj = try? JSONSerialization.jsonObject(with: d) as? [String: Any],
            let up = obj["update_values"] as? [String: Any],
            let ref = up["referer"] as? String {
-            referer = ref
-            return
+            return ref
         }
         for line in text.split(separator: "\n") {
             let kv = line.split(separator: "=", maxSplits: 1).map { $0.trimmingCharacters(in: .whitespaces) }
-            if kv.count == 2, kv[0] == "referer", !kv[1].isEmpty { referer = kv[1] }
+            if kv.count == 2, kv[0] == "referer", !kv[1].isEmpty { return kv[1] }
         }
+        return nil
     }
 
     /// 解析 host 列表。线上两种真实格式都要吃：
@@ -169,10 +192,10 @@ final class HostResolver {
         return out
     }
 
-    private func parseTier(_ text: String) {
+    private func parseTier(_ text: String, basePolicy: Policy) -> (policy: Policy, tiers: [Int: [TierNode]]) {
         var currentTier = 0
         var newTiers: [Int: [TierNode]] = [:]
-        var newPolicy = policy
+        var newPolicy = basePolicy
 
         for rawLine in text.split(separator: "\n") {
             let line = rawLine.trimmingCharacters(in: .whitespaces)
@@ -216,8 +239,7 @@ final class HostResolver {
             }
         }
 
-        policy = newPolicy
-        if !newTiers.isEmpty { tiers = newTiers }
+        return (newPolicy, newTiers)
     }
 
     // MARK: - 选择
@@ -226,23 +248,32 @@ final class HostResolver {
     /// 绝不返回空串：线上 page_host_list.conf 的格式与包内不同（形如 `ioscn3.baozimh.com  ip=...`），
     /// 解析结果可能为空，此时必须回落到包内默认值，否则 homeURL 的 URL(string:)! 会崩。
     func pickPageHost() -> String {
-        let candidates = pageHosts.filter { !$0.isEmpty && $0.contains(".") }
+        stateLock.lock()
+        let hostsSnap = _pageHosts
+        let healthSnap = _health
+        stateLock.unlock()
+
+        let candidates = hostsSnap.filter { !$0.isEmpty && $0.contains(".") }
         guard !candidates.isEmpty else { return HostResolver.fallbackPageHost }
         let ranked = candidates.enumerated().sorted { a, b in
-            let ha = health[a.element] ?? 0, hb = health[b.element] ?? 0
+            let ha = healthSnap[a.element] ?? 0, hb = healthSnap[b.element] ?? 0
             if ha != hb { return ha < hb }
             return a.offset < b.offset
         }
         return ranked.first?.element ?? HostResolver.fallbackPageHost
     }
 
-    func markFailure(_ host: String) { health[host, default: 0] += 1 }
-    func markSuccess(_ host: String) { health[host] = 0 }
+    func markFailure(_ host: String) {
+        stateLock.lock()
+        _health[host, default: 0] += 1
+        stateLock.unlock()
+    }
 
-    /// 首页 URL 路径：原网站首页就是 `/`；页面路由一律走 `/comic/{comic_id}` 形态。
-    /// 若线上把首页挪到子路径，用 app_config.conf 的 `home_path` 覆盖。
-    /// 注意：存储属性初始化器里不能引用 `Self`（协变 Self 不允许），必须写死类型名。
-    private(set) var homePath = HostResolver.fallbackHomePath
+    func markSuccess(_ host: String) {
+        stateLock.lock()
+        _health[host] = 0
+        stateLock.unlock()
+    }
 
     // MARK: - 入口探测
 
@@ -253,10 +284,13 @@ final class HostResolver {
     /// 首屏卡满 6 秒（timeoutInterval）。实测服务端 ttfb 只有 0.5–0.7s，所以这里改成
     /// **首个成功即锁定**，另有 1.2s 硬兜底直接采用当前最优候选，绝不阻塞首屏。
     func probeAndPick(completion: @escaping (String) -> Void) {
-        let candidates = pageHosts.isEmpty ? [HostResolver.fallbackPageHost] : pageHosts
+        let currentHosts = pageHosts
+        let candidates = currentHosts.isEmpty ? [HostResolver.fallbackPageHost] : currentHosts
         let lock = NSLock()
         var finished = false
-        let path = homePath.hasPrefix("/") ? homePath : "/" + homePath
+        let currentHomePath = homePath
+        let path = currentHomePath.hasPrefix("/") ? currentHomePath : "/" + currentHomePath
+        let currentReferer = referer
 
         let finish: (String, Bool) -> Void = { [weak self] pick, ok in
             lock.lock()
@@ -268,8 +302,13 @@ final class HostResolver {
             lock.unlock()
             DispatchQueue.main.async {
                 guard let self else { return }
-                if ok { self.pageHosts = [pick] + self.pageHosts.filter { $0 != pick } }
-                else { self.markFailure(pick) }
+                if ok {
+                    self.stateLock.lock()
+                    self._pageHosts = [pick] + self._pageHosts.filter { $0 != pick }
+                    self.stateLock.unlock()
+                } else {
+                    self.markFailure(pick)
+                }
                 NSLog("[Shell] probe pick: \(pick) ok=\(ok) (path \(path))")
                 completion(pick)
             }
@@ -285,7 +324,7 @@ final class HostResolver {
             var req = URLRequest(url: url)
             req.httpMethod = "GET"
             req.timeoutInterval = 3
-            Self.signed(&req, referer: referer)
+            Self.signed(&req, referer: currentReferer)
             URLSession.shared.dataTask(with: req) { data, resp, _ in
                 guard let http = resp as? HTTPURLResponse, http.statusCode == 200 else { return }
                 // 必须用真实 body 计数：expectedContentLength 在 502/chunked 时为 -1，

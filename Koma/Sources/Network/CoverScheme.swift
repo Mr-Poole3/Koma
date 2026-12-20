@@ -29,15 +29,17 @@ final class CoverSchemeHandler: NSObject, WKURLSchemeHandler {
         "s.baozimh.com",
     ]
 
-    private let memory = 48 * 1024 * 1024
-    private let disk = 512 * 1024 * 1024
-    private lazy var cache: URLCache = URLCache(memoryCapacity: memory,
-                                                diskCapacity: disk,
-                                                diskPath: "koma-covers")
+    private let cache: URLCache
+    private let session: URLSession
 
-    private lazy var session: URLSession = {
+    override init() {
+        let memory = 48 * 1024 * 1024
+        let disk = 512 * 1024 * 1024
+        let urlCache = URLCache(memoryCapacity: memory,
+                                diskCapacity: disk,
+                                diskPath: "koma-covers")
         let cfg = URLSessionConfiguration.default
-        cfg.urlCache = cache
+        cfg.urlCache = urlCache
         cfg.requestCachePolicy = .returnCacheDataElseLoad
         cfg.httpMaximumConnectionsPerHost = 16
         cfg.httpShouldUsePipelining = true
@@ -49,8 +51,10 @@ final class CoverSchemeHandler: NSObject, WKURLSchemeHandler {
             "Accept-Encoding": "gzip, deflate, br",
             "Referer": "https://ioscn.baozimh.com/",
         ]
-        return URLSession(configuration: cfg)
-    }()
+        self.cache = urlCache
+        self.session = URLSession(configuration: cfg)
+        super.init()
+    }
 
     private let lock = NSLock()
     private var stopped: Set<ObjectIdentifier> = []
@@ -58,7 +62,7 @@ final class CoverSchemeHandler: NSObject, WKURLSchemeHandler {
     private var completed: [String: Data] = [:]
     private var completedOrder: [String] = []
     private let maxCompleted = 300
-    private var queue = DispatchQueue(label: "local.selfuse.cover.scheme",
+    private let queue = DispatchQueue(label: "local.selfuse.cover.scheme",
                                       qos: .userInitiated, attributes: .concurrent)
 
     // 实测单张封面 ~1.35s：maxActive=14 既能把首屏+临近封面压在 ~2.8-4.4s，又不会打爆 CDN 连接。
@@ -76,8 +80,10 @@ final class CoverSchemeHandler: NSObject, WKURLSchemeHandler {
             return
         }
         let key = target.absoluteString
+        let taskID = ObjectIdentifier(task as AnyObject)
 
         lock.lock()
+        stopped.remove(taskID)
         if let hit = completed[key] {
             lock.unlock()
             deliver(task, data: hit, url: target)
@@ -90,9 +96,6 @@ final class CoverSchemeHandler: NSObject, WKURLSchemeHandler {
             return
         }
         inflight[key] = [task]
-        lock.unlock()
-
-        lock.lock()
         targetOf[key] = target
         if active < maxActive {
             active += 1
@@ -162,14 +165,19 @@ final class CoverSchemeHandler: NSObject, WKURLSchemeHandler {
                 }
                 self.lock.unlock()
 
-                guard !waiters.isEmpty else { return }
-                if ok, let data {
+                if !waiters.isEmpty {
                     let mime = (resp as? HTTPURLResponse)?
                         .value(forHTTPHeaderField: "Content-Type")
-                        ?? Self.mime(for: data, url: target)
-                    for t in waiters { self.deliver(t, data: data, url: target, mime: mime) }
-                } else {
-                    for t in waiters { self.fail(t, err ?? URLError(.cannotLoadFromNetwork)) }
+                        ?? (data.map { Self.mime(for: $0, url: target) })
+                    // WKURLSchemeTask 必须在主线程回调，否则与主线程 stop 并发会触发 UAF/堆破坏
+                    DispatchQueue.main.async {
+                        if ok, let data {
+                            for t in waiters { self.deliver(t, data: data, url: target, mime: mime) }
+                        } else {
+                            let failure = err ?? URLError(.cannotLoadFromNetwork)
+                            for t in waiters { self.fail(t, failure) }
+                        }
+                    }
                 }
                 self.pump()
             }
@@ -180,7 +188,7 @@ final class CoverSchemeHandler: NSObject, WKURLSchemeHandler {
         lock.lock(); stopped.insert(ObjectIdentifier(task as AnyObject)); lock.unlock()
     }
 
-    // MARK: - 投递
+    // MARK: - 投递（仅限主线程调用）
 
     private func isStopped(_ task: WKURLSchemeTask) -> Bool {
         lock.lock(); defer { lock.unlock() }
