@@ -1,6 +1,5 @@
 <div align="center">
   <img src="Koma/Resources/Assets.xcassets/AppIcon.appiconset/AppIcon-1024.png" width="112" height="112" alt="Koma App Icon" style="border-radius: 24px;" />
-  <h1>Koma</h1>
   <p><strong>纯净无广告 · 漫画与动漫一体化原生客户端</strong></p>
   <p>专为 iPhone、iPad 与 Apple Silicon Mac 打造，融合 Apple Liquid Glass 视觉语言与沉浸式 3D 封面画廊</p>
 
