@@ -278,7 +278,16 @@ final class AppTabBarController: UITabBarController {
             UIKeyCommand(title: "历史", action: #selector(selectTabCmd(_:)), input: "3", modifierFlags: .command, propertyList: 2),
             UIKeyCommand(title: "收藏", action: #selector(selectTabCmd(_:)), input: "4", modifierFlags: .command, propertyList: 3),
         ]
-        if let lib = selectedViewController as? UnifiedLibraryViewController, lib.canStepShowcase {
+        if activePagedMangaReader != nil {
+            let prev = UIKeyCommand(input: UIKeyCommand.inputLeftArrow, modifierFlags: [], action: #selector(mangaPageLeftCmd))
+            let next = UIKeyCommand(input: UIKeyCommand.inputRightArrow, modifierFlags: [], action: #selector(mangaPageRightCmd))
+            if #available(iOS 15.0, *) {
+                prev.wantsPriorityOverSystemBehavior = true
+                next.wantsPriorityOverSystemBehavior = true
+            }
+            cmds.append(prev)
+            cmds.append(next)
+        } else if let lib = selectedViewController as? UnifiedLibraryViewController, lib.canStepShowcase {
             let prev = UIKeyCommand(input: UIKeyCommand.inputLeftArrow, modifierFlags: [], action: #selector(showcasePrevCmd))
             let next = UIKeyCommand(input: UIKeyCommand.inputRightArrow, modifierFlags: [], action: #selector(showcaseNextCmd))
             if #available(iOS 15.0, *) {
@@ -291,9 +300,27 @@ final class AppTabBarController: UITabBarController {
         return cmds
     }
 
+    private var activePagedMangaReader: ReaderViewController? {
+        if let home = selectedViewController as? MangaHomeViewController, home.reader.isChapterPagedReading {
+            return home.reader
+        }
+        if let lib = selectedViewController as? UnifiedLibraryViewController, lib.mangaReader.isChapterPagedReading {
+            return lib.mangaReader
+        }
+        return nil
+    }
+
     @objc private func selectTabCmd(_ sender: UIKeyCommand) {
         guard let idx = sender.propertyList as? Int else { return }
         handleMacTabSelection(idx)
+    }
+
+    @objc private func mangaPageLeftCmd() {
+        activePagedMangaReader?.turnPagedManga(visualDir: "left")
+    }
+
+    @objc private func mangaPageRightCmd() {
+        activePagedMangaReader?.turnPagedManga(visualDir: "right")
     }
 
     @objc private func showcasePrevCmd() {

@@ -1169,17 +1169,38 @@ enum ChapterPagerScript {
           handleTap(e.clientX);
         });
 
-        // 桌面端滚轮翻页（节流 360ms，避免触控板一次滑动连翻多页）
+        // 原生 Mac 键盘方向键 / 触控板双指横滑统一入口（自动适配 LTR/RTL，防止与 DOM 事件重复触发）
+        window.__bzmhPagerNav = function (visualDir) {
+          if (state.mode !== 'paged' || state.panelOpen) return false;
+          window.__bzmhLastNativeNavAt = Date.now();
+          if (visualDir === 'left') {
+            turnPage(state.dir === 'rtl' ? 1 : -1, false);
+            return true;
+          }
+          if (visualDir === 'right') {
+            turnPage(state.dir === 'ltr' ? 1 : -1, false);
+            return true;
+          }
+          return false;
+        };
+
+        // 桌面端滚轮翻页（节流 360ms，避免触控板一次滑动连翻多页；Mac 原生触控板手势接管横向滑动）
         stageEl.addEventListener('wheel', function (e) {
           if (state.mode !== 'paged' || state.panelOpen) return;
-          if (slots && slots.center && slots.center.classList.contains('is-tall')) return;
-          var primary = Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY;
+          var isHoriz = Math.abs(e.deltaX) > Math.abs(e.deltaY);
+          if (isHoriz && window.__bzmhNativeTrackpadPager) {
+            e.preventDefault();
+            return;
+          }
+          if (!isHoriz && slots && slots.center && slots.center.classList.contains('is-tall')) return;
+          var primary = isHoriz ? e.deltaX : e.deltaY;
           if (Math.abs(primary) < 24) return;
           e.preventDefault();
           var now = Date.now();
+          if (now - (window.__bzmhLastNativeNavAt || 0) < 380) return;
           if (now - state.lastWheelTime < 360) return;
           state.lastWheelTime = now;
-          if (Math.abs(e.deltaX) > Math.abs(e.deltaY)) {
+          if (isHoriz) {
             var deltaXDir = (state.dir === 'ltr') ? (e.deltaX > 0 ? 1 : -1) : (e.deltaX < 0 ? 1 : -1);
             turnPage(deltaXDir, false);
           } else {
@@ -1200,6 +1221,7 @@ enum ChapterPagerScript {
               return;
             }
             if (state.panelOpen) return;
+            if (Date.now() - (window.__bzmhLastNativeNavAt || 0) < 120) return;
             if (e.key === 'ArrowLeft') {
               e.preventDefault();
               turnPage(state.dir === 'rtl' ? 1 : -1, false);
