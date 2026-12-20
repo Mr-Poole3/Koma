@@ -1,0 +1,62 @@
+name: Build Android APK
+
+on:
+  push:
+    branches:
+      - feat/android-app
+    paths:
+      - 'android/**'
+      - '.github/workflows/build-android.yml'
+  workflow_dispatch:
+
+jobs:
+  build-apk:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.10.2'
+
+      - name: Prepare release signing keystore
+        run: |
+          keytool -genkeypair -v \
+            -keystore /tmp/koma-release.jks \
+            -storepass koma123456 \
+            -keypass koma123456 \
+            -alias koma \
+            -keyalg RSA \
+            -keysize 2048 \
+            -validity 10000 \
+            -dname "CN=Koma, OU=Mobile, O=Koma, L=Shanghai, ST=Shanghai, C=CN"
+
+      - name: Build Release APK
+        env:
+          KOMA_KEYSTORE_PATH: /tmp/koma-release.jks
+          KOMA_KEYSTORE_PASSWORD: koma123456
+          KOMA_KEY_ALIAS: koma
+          KOMA_KEY_PASSWORD: koma123456
+        run: |
+          gradle -p android :app:assembleRelease --no-daemon --stacktrace
+
+      - name: Rename APK
+        run: |
+          ls -lh android/app/build/outputs/apk/release/
+          cp android/app/build/outputs/apk/release/app-release.apk Koma-Android.apk
+          ls -lh Koma-Android.apk
+
+      - name: Upload Koma-Android.apk artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Koma-Android-APK
+          path: Koma-Android.apk
+          retention-days: 30
