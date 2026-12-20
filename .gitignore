@@ -1,0 +1,24 @@
+# Python 虚拟环境 / 缓存
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+*.egg-info/
+
+# macOS / 编辑器
+.DS_Store
+.idea/
+*.swp
+
+# Xcode 本地状态与构建产物
+xcuserdata/
+build/
+DerivedData/
+*.xcuserstate
+
+# Xcode 工程文件由 project.yml + xcodegen 生成，不入库
+Koma/Koma.xcodeproj/
+
+# 本地构建产物（DMG / IPA），由 scripts/publish-release.sh 生成
+Koma/dist/
+Koma/build/

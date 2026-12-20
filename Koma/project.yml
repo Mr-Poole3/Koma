@@ -1,0 +1,108 @@
+name: Koma
+options:
+  bundleIdPrefix: com.selfuse
+  deploymentTarget:
+    iOS: "15.0"
+  createIntermediateGroups: true
+  # 自用：Xcode 直连真机 + 免费 Apple ID（Personal Team）签名，7 天到期重签一次；
+  # 同时支持 Apple Silicon Mac Catalyst 打包为独立 .dmg 安装使用。
+settings:
+  base:
+    SWIFT_VERSION: "5.9"
+    ENABLE_USER_SCRIPT_SANDBOXING: NO
+    # 必须 Automatic：免费账号的 provisioning profile 由 Xcode 现签现办。
+    # 之前写 "-" + ALLOWED:NO 会产出裸 Mach-O，安装时报 The executable is not codesigned。
+    CODE_SIGN_STYLE: Automatic
+    CODE_SIGNING_REQUIRED: YES
+    CODE_SIGNING_ALLOWED: YES
+    # 关闭 battery 型选项，避免免费账号因 entitlement 不被支持而失败
+    ENABLE_BITCODE: NO
+    DEVELOPMENT_TEAM: "3T44NGQ545"   # 已从 Xcode 里选定的 Personal Team，写死在这里才不会在 xcodegen 重新生成时丢失
+targets:
+  Koma:
+    type: application
+    platform: iOS
+    # 注意：XcodeGen 没有 `resources:` 这个键，资源必须放进 sources 并指定 buildPhase，
+    # 否则 Assets.xcassets 被静默忽略、包里没有 Assets.car、桌面图标是白的。
+    sources:
+      - path: Sources
+      - path: Resources/Assets.xcassets
+        buildPhase: resources
+      - path: Resources/LaunchAnimation.mp4
+        buildPhase: resources
+      - path: Resources/LaunchFirstFrame.jpg
+        buildPhase: resources
+    info:
+      path: Resources/Info.plist
+      properties:
+        CFBundleDisplayName: Koma
+        CFBundleName: Koma
+        CFBundleShortVersionString: "1.0"
+        CFBundleVersion: "1"
+        UILaunchScreen: {}
+        UIApplicationSceneManifest:
+          UIApplicationSupportsMultipleScenes: false
+          UISceneConfigurations:
+            UIWindowSceneSessionRoleApplication:
+              - UISceneConfigurationName: Default
+                UISceneDelegateClassName: $(PRODUCT_MODULE_NAME).SceneDelegate
+        # 允许横屏以支持动漫全屏旋转；AppDelegate 默认锁定竖屏，仅在视频播放页放开
+        UISupportedInterfaceOrientations:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
+        # 兼容漫画 CDN 与第三方动漫规则视频流域名
+        NSAppTransportSecurity:
+          NSAllowsArbitraryLoads: true
+          NSExceptionDomains:
+            baozimh.com:
+              NSIncludesSubdomains: true
+              NSExceptionAllowsInsecureHTTPLoads: false
+              NSExceptionMinimumTLSVersion: "1.2"
+            bzmgapp.com:
+              NSIncludesSubdomains: true
+              NSExceptionAllowsInsecureHTTPLoads: false
+              NSExceptionMinimumTLSVersion: "1.2"
+            bzcdn.net:
+              NSIncludesSubdomains: true
+              NSExceptionAllowsInsecureHTTPLoads: false
+              NSExceptionMinimumTLSVersion: "1.2"
+            linkdatas.com:
+              NSIncludesSubdomains: true
+              NSExceptionAllowsInsecureHTTPLoads: false
+              NSExceptionMinimumTLSVersion: "1.2"
+            baozicdn.com:
+              NSIncludesSubdomains: true
+              NSExceptionAllowsInsecureHTTPLoads: false
+              NSExceptionMinimumTLSVersion: "1.2"
+    settings:
+      base:
+        # 免费个人账号不能用 local.* 之外的反域名随意取值，但也必须全局唯一，
+        # 冲突时改成 com.<你的拼音>.koma（<14 天可私下重签，不影响功能）
+        PRODUCT_BUNDLE_IDENTIFIER: com.selfuse.koma
+        # 开启 Mac Catalyst（需要包含 iPad family "2" 才能启用 Mac Catalyst 目标）
+        SUPPORTS_MACCATALYST: YES
+        DERIVE_MACCATALYST_PRODUCT_BUNDLE_IDENTIFIER: NO
+        TARGETED_DEVICE_FAMILY: "1,2"
+        IPHONEOS_DEPLOYMENT_TARGET: "15.0"
+        MACOSX_DEPLOYMENT_TARGET: "13.0"
+        SWIFT_STRICT_CONCURRENCY: minimal
+        SWIFT_OBJC_BRIDGING_HEADER: Sources/Core/Koma-Bridging-Header.h
+        HEADER_SEARCH_PATHS: $(SDKROOT)/usr/include/libxml2
+        OTHER_LDFLAGS: -lsqlite3 -lxml2
+        GENERATE_INFOPLIST_FILE: NO
+        # 文件共享：便于通过「文件」App 导出或备份应用数据
+        INFOPLIST_KEY_UIFileSharingEnabled: YES
+        # 图标：Resources/Assets.xcassets 下的 AppIcon 全集（Koma JOJO 漫画风图标）
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: ""
+schemes:
+  # 显式声明共享 scheme，确保 xcodebuild -scheme Koma 稳定可用。
+  Koma:
+    build:
+      targets:
+        Koma: all
+    run:
+      config: Debug
+    archive:
+      config: Release
