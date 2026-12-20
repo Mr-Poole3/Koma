@@ -34,9 +34,9 @@
 <br />
 
 <div align="center">
-  <img src="docs/screenshots/mac-showcase.jpg" width="100%" alt="Koma macOS 3D 沉浸式收藏画廊" />
+  <img src="docs/screenshots/mac-manga.jpg" width="100%" alt="Koma macOS 漫画首页" />
   <br />
-  <sub><strong>Koma for macOS</strong> — 全屏弥散封面背景 · 3D 弧面轮播 · 漫画与动漫统一收藏与历史</sub>
+  <sub><strong>Koma for macOS</strong> — 漫画首页 · 顶部居中胶囊栏 · 最近在看续读卡片 · 自适应多列完整封面网格</sub>
 </div>
 
 ---
@@ -89,9 +89,9 @@
 <table>
   <tr>
     <td width="50%" align="center">
-      <img src="docs/screenshots/mac-manga.jpg" width="100%" alt="Koma macOS 漫画首页" />
+      <img src="docs/screenshots/mac-showcase.jpg" width="100%" alt="Koma macOS 历史与收藏画廊" />
       <br />
-      <sub><strong>漫画首页</strong> — 顶部居中胶囊栏 · 最近在看续读卡片 · 自适应多列完整封面网格</sub>
+      <sub><strong>历史与收藏画廊</strong> — 全屏弥散封面背景 · 3D 弧面轮播 · 漫画与动漫统一收藏与历史</sub>
     </td>
     <td width="50%" align="center">
       <img src="docs/screenshots/mac-anime.jpg" width="100%" alt="Koma macOS 动漫首页" />
