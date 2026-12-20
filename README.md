@@ -112,17 +112,17 @@
 <table>
   <tr>
     <td width="33.3%" align="center">
-      <img src="docs/screenshots/ios-manga.jpg" width="100%" alt="Koma iOS 漫画首页" />
+      <img src="docs/screenshots/ios-manga.png" width="100%" alt="Koma iOS 漫画首页" />
       <br />
       <sub><strong>iOS 漫画首页</strong><br />底部悬浮 Liquid Glass 导航栏</sub>
     </td>
     <td width="33.3%" align="center">
-      <img src="docs/screenshots/ios-anime.jpg" width="100%" alt="Koma iOS 动漫首页" />
+      <img src="docs/screenshots/ios-anime.png" width="100%" alt="Koma iOS 动漫首页" />
       <br />
       <sub><strong>iOS 动漫首页</strong><br />热门番剧 · 搜索与规则源入口</sub>
     </td>
     <td width="33.3%" align="center">
-      <img src="docs/screenshots/ios-showcase.jpg" width="100%" alt="Koma iOS 3D 收藏画廊" />
+      <img src="docs/screenshots/ios-showcase.png" width="100%" alt="Koma iOS 3D 收藏画廊" />
       <br />
       <sub><strong>iOS 3D 收藏画廊</strong><br />手势滑动切换 · 弥散氛围背景</sub>
     </td>
