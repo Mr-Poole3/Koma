@@ -1184,29 +1184,56 @@ enum ChapterPagerScript {
           return false;
         };
 
-        // 桌面端滚轮翻页（节流 360ms，避免触控板一次滑动连翻多页；Mac 原生触控板手势接管横向滑动）
-        stageEl.addEventListener('wheel', function (e) {
-          if (state.mode !== 'paged' || state.panelOpen) return;
-          var isHoriz = Math.abs(e.deltaX) > Math.abs(e.deltaY);
-          if (isHoriz && window.__bzmhNativeTrackpadPager) {
+        // 桌面端滚轮 / Mac 触控板双指滑动翻页（累积位移，兼容触控板细粒度帧事件，节流 400ms 防惯性连跳）
+        if (!window.__bzmhPagerWheelBound) {
+          window.__bzmhPagerWheelBound = true;
+          var wheelAccX = 0;
+          var wheelAccY = 0;
+          var wheelLastEventAt = 0;
+          document.addEventListener('wheel', function (e) {
+            if (state.mode !== 'paged' || state.panelOpen) return;
+            var absX = Math.abs(e.deltaX);
+            var absY = Math.abs(e.deltaY);
+            if (absX < 0.5 && absY < 0.5) return;
+            var isHoriz = absX > absY;
+            if (!isHoriz && slots && slots.center && slots.center.classList.contains('is-tall')) return;
             e.preventDefault();
-            return;
-          }
-          if (!isHoriz && slots && slots.center && slots.center.classList.contains('is-tall')) return;
-          var primary = isHoriz ? e.deltaX : e.deltaY;
-          if (Math.abs(primary) < 24) return;
-          e.preventDefault();
-          var now = Date.now();
-          if (now - (window.__bzmhLastNativeNavAt || 0) < 380) return;
-          if (now - state.lastWheelTime < 360) return;
-          state.lastWheelTime = now;
-          if (isHoriz) {
-            var deltaXDir = (state.dir === 'ltr') ? (e.deltaX > 0 ? 1 : -1) : (e.deltaX < 0 ? 1 : -1);
-            turnPage(deltaXDir, false);
-          } else {
-            turnPage(e.deltaY > 0 ? 1 : -1, false);
-          }
-        }, { passive: false });
+
+            var now = Date.now();
+            if (now - wheelLastEventAt > 140) {
+              wheelAccX = 0;
+              wheelAccY = 0;
+            }
+            wheelLastEventAt = now;
+
+            if (now - (window.__bzmhLastNativeNavAt || 0) < 380 || now - state.lastWheelTime < 400) {
+              wheelAccX = 0;
+              wheelAccY = 0;
+              return;
+            }
+
+            if (isHoriz) {
+              wheelAccX += e.deltaX;
+              if (Math.abs(wheelAccX) >= 36) {
+                var dirX = wheelAccX > 0 ? 1 : -1;
+                wheelAccX = 0;
+                wheelAccY = 0;
+                state.lastWheelTime = now;
+                var deltaXDir = (state.dir === 'ltr') ? dirX : -dirX;
+                turnPage(deltaXDir, false);
+              }
+            } else {
+              wheelAccY += e.deltaY;
+              if (Math.abs(wheelAccY) >= 48) {
+                var dirY = wheelAccY > 0 ? 1 : -1;
+                wheelAccX = 0;
+                wheelAccY = 0;
+                state.lastWheelTime = now;
+                turnPage(dirY, false);
+              }
+            }
+          }, { passive: false });
+        }
 
         // 桌面端键盘快捷键（← / → / Space / Shift+Space / Esc）
         if (!window.__bzmhPagerKeyBound) {

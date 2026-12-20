@@ -46,14 +46,6 @@ final class ReaderViewController: UIViewController {
     /// 章节页是否处于左右翻页模式（用于动态禁用侧滑返回手势，防止左边缘右滑翻页误退出）
     private var isPagedReading = false
 
-    #if targetEnvironment(macCatalyst)
-    private var macTrackpadPan: UIPanGestureRecognizer?
-    private var macTrackpadAxisLocked: String?
-    private var macTrackpadStepped: Bool = false
-    private var macTrackpadAccX: CGFloat = 0
-    private var macTrackpadLastTx: CGFloat = 0
-    #endif
-
     /// 当前是否正处于漫画章节的左右翻页模式
     var isChapterPagedReading: Bool {
         guard isViewLoaded, let webView else { return false }
@@ -205,7 +197,7 @@ final class ReaderViewController: UIViewController {
 
         let uc = WKUserContentController()
         #if targetEnvironment(macCatalyst)
-        let platformJS = "window.__bzmhIsMac = true; window.__bzmhNativeTrackpadPager = true;"
+        let platformJS = "window.__bzmhIsMac = true;"
         #else
         let platformJS = "window.__bzmhIsMac = false;"
         #endif
@@ -251,14 +243,6 @@ final class ReaderViewController: UIViewController {
         webView.allowsBackForwardNavigationGestures = true
         webView.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(webView)
-        #if targetEnvironment(macCatalyst)
-        let trackpadPan = UIPanGestureRecognizer(target: self, action: #selector(handleMacTrackpadPager(_:)))
-        trackpadPan.allowedScrollTypesMask = .continuous
-        trackpadPan.allowedTouchTypes = []
-        trackpadPan.delegate = self
-        webView.addGestureRecognizer(trackpadPan)
-        macTrackpadPan = trackpadPan
-        #endif
 
         webViewTopSafeConstraint = webView.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor)
         webViewTopEdgeConstraint = webView.topAnchor.constraint(equalTo: view.topAnchor)
@@ -1701,57 +1685,24 @@ final class ReaderViewController: UIViewController {
 // MARK: - 导航
 
 #if targetEnvironment(macCatalyst)
-extension ReaderViewController: UIGestureRecognizerDelegate {
-    func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
-        if gestureRecognizer === macTrackpadPan {
-            return isChapterPagedReading
+extension ReaderViewController {
+    override var keyCommands: [UIKeyCommand]? {
+        guard isChapterPagedReading else { return super.keyCommands }
+        let prev = UIKeyCommand(input: UIKeyCommand.inputLeftArrow, modifierFlags: [], action: #selector(readerPageLeftCmd))
+        let next = UIKeyCommand(input: UIKeyCommand.inputRightArrow, modifierFlags: [], action: #selector(readerPageRightCmd))
+        if #available(iOS 15.0, *) {
+            prev.wantsPriorityOverSystemBehavior = true
+            next.wantsPriorityOverSystemBehavior = true
         }
-        return true
+        return [prev, next]
     }
 
-    func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer,
-                           shouldRecognizeSimultaneouslyWith otherGestureRecognizer: UIGestureRecognizer) -> Bool {
-        return gestureRecognizer === macTrackpadPan
+    @objc private func readerPageLeftCmd() {
+        turnPagedManga(visualDir: "left")
     }
 
-    @objc private func handleMacTrackpadPager(_ g: UIPanGestureRecognizer) {
-        guard isChapterPagedReading else { return }
-        let triggerDistance: CGFloat = 48.0
-        let flickDistance: CGFloat = 24.0
-        let tr = g.translation(in: webView)
-
-        switch g.state {
-        case .began:
-            macTrackpadAxisLocked = nil
-            macTrackpadStepped = false
-            macTrackpadAccX = 0
-            macTrackpadLastTx = 0
-        case .changed:
-            if macTrackpadAxisLocked == nil {
-                if abs(tr.x) < 6 && abs(tr.y) < 6 { return }
-                macTrackpadAxisLocked = abs(tr.x) > abs(tr.y) * 1.15 ? "x" : "y"
-            }
-            guard macTrackpadAxisLocked == "x" else { return }
-            let dx = tr.x - macTrackpadLastTx
-            macTrackpadLastTx = tr.x
-            macTrackpadAccX += dx
-
-            // 每次双指横向滑动稳定翻 1 页，避免触控板惯性尾段连续误跳多页
-            if !macTrackpadStepped && abs(macTrackpadAccX) >= triggerDistance {
-                macTrackpadStepped = true
-                turnPagedManga(visualDir: macTrackpadAccX < 0 ? "right" : "left")
-            }
-        case .ended, .cancelled:
-            if macTrackpadAxisLocked == "x", !macTrackpadStepped, abs(macTrackpadAccX) >= flickDistance {
-                turnPagedManga(visualDir: macTrackpadAccX < 0 ? "right" : "left")
-            }
-            macTrackpadAxisLocked = nil
-            macTrackpadStepped = false
-            macTrackpadAccX = 0
-            macTrackpadLastTx = 0
-        default:
-            break
-        }
+    @objc private func readerPageRightCmd() {
+        turnPagedManga(visualDir: "right")
     }
 }
 #endif

@@ -301,6 +301,11 @@ final class AppTabBarController: UITabBarController {
     }
 
     private var activePagedMangaReader: ReaderViewController? {
+        if let nav = selectedViewController as? UINavigationController,
+           let home = nav.topViewController as? MangaHomeViewController,
+           home.reader.isChapterPagedReading {
+            return home.reader
+        }
         if let home = selectedViewController as? MangaHomeViewController, home.reader.isChapterPagedReading {
             return home.reader
         }
