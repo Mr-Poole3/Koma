@@ -9,7 +9,7 @@ const RULE_MIRRORS = [
   'https://raw.githubusercontent.com/Predidit/KazumiRules/main/',
 ];
 
-const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
+const UA = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1';
 
 function normalizeRelativeXPath(expr) {
   return expr
@@ -246,6 +246,7 @@ class AnimeRuleManager {
             const resVal = evalJSONPath(rule.searchResult, row)[0];
             if (!nameVal) return null;
             return {
+              title: String(nameVal),
               name: String(nameVal),
               src: String(resVal || ''),
               ruleName: rule.name,
@@ -265,14 +266,15 @@ class AnimeRuleManager {
     const results = [];
     for (const node of nodes.slice(0, 12)) {
       const nameNode = evalXPath(doc, rule.searchName, node)[0];
-      const linkNode = evalXPath(doc, rule.searchResult, node)[0];
-      const name = nameNode ? (nameNode.textContent || '').trim() : '';
+      const linkNode = evalXPath(doc, rule.searchResult, node)[0] || nameNode;
+      const title = nameNode ? (nameNode.textContent || '').trim() : '';
       const href = linkNode
         ? (linkNode.getAttribute ? linkNode.getAttribute('href') : linkNode.nodeValue) || ''
         : '';
-      if (name && href) {
+      if (title && href) {
         results.push({
-          name,
+          title,
+          name: title,
           src: resolveURL(href, rule.baseURL || url),
           ruleName: rule.name,
         });
@@ -299,7 +301,7 @@ class AnimeRuleManager {
               .split('#')
               .map((pair) => {
                 const [title, url] = pair.split('$');
-                return title && url ? { title: title.trim(), url: url.trim() } : null;
+                return title && url ? { name: title.trim(), title: title.trim(), url: url.trim() } : null;
               })
               .filter(Boolean);
             return { name: `线路 ${idx + 1}`, episodes };
@@ -318,11 +320,16 @@ class AnimeRuleManager {
     roadNodes.forEach((roadNode, idx) => {
       const epNodes = evalXPath(doc, rule.chapterResult, roadNode);
       const episodes = [];
+      const seen = new Set();
       for (const ep of epNodes) {
-        const title = (ep.textContent || '').trim() || `第 ${episodes.length + 1} 集`;
+        const title = (ep.textContent || '').trim() || (ep.getAttribute && ep.getAttribute('title')) || `第 ${episodes.length + 1} 集`;
         const href = (ep.getAttribute && ep.getAttribute('href')) || '';
         if (href) {
-          episodes.push({ title, url: resolveURL(href, rule.baseURL || itemSrc) });
+          const resolved = resolveURL(href, rule.baseURL || itemSrc);
+          if (!seen.has(resolved)) {
+            seen.add(resolved);
+            episodes.push({ name: title, title, url: resolved });
+          }
         }
       }
       if (episodes.length > 0) {
@@ -338,9 +345,8 @@ class AnimeRuleManager {
       await this.syncRemoteRules();
       rules = this.getRules().filter((r) => r.enabled);
     }
-    const targetRules = rules.slice(0, 8);
     const settled = await Promise.allSettled(
-      targetRules.map(async (rule) => {
+      rules.map(async (rule) => {
         const items = await this.searchByRule(rule, keyword);
         return { rule, items };
       })
@@ -348,9 +354,12 @@ class AnimeRuleManager {
     const out = [];
     for (const s of settled) {
       if (s.status === 'fulfilled' && s.value.items.length > 0) {
+        const top = s.value.items[0];
         out.push({
-          ruleName: s.value.rule.name,
           rule: s.value.rule,
+          ruleName: s.value.rule.name,
+          title: top.title || top.name || '',
+          src: top.src || '',
           items: s.value.items,
         });
       }

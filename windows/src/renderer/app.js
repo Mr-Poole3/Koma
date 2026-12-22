@@ -252,6 +252,7 @@ function setupMangaWebview() {
   wv.setAttribute('src', state.init.mangaHomeUrl);
 
   wv.addEventListener('dom-ready', () => {
+    hostRetryCount = 0;
     $('manga-loading').classList.add('hidden');
     injectMangaScripts(wv);
     updateMangaNavChrome(wv, wv.getURL());
@@ -275,12 +276,17 @@ function setupMangaWebview() {
         const next = await window.komaAPI.switchFallbackHost();
         if (next && next.homeUrl) {
           state.init.mangaHomeUrl = next.homeUrl;
+          $('manga-loading').querySelector('span').textContent = `正在切换备用节点 ${next.host}...`;
           wv.loadURL(next.homeUrl);
           return;
         }
       } catch (_) {}
     }
-    $('manga-loading').classList.add('hidden');
+    if (e.isMainFrame) {
+      $('manga-loading').querySelector('span').textContent = '漫画源连接超时（请检查网络/代理或点击右上角刷新重试）';
+    } else {
+      $('manga-loading').classList.add('hidden');
+    }
   });
 
   wv.addEventListener('ipc-message', async (e) => {
@@ -559,9 +565,11 @@ async function searchAnimeSources(keyword) {
 function renderSourceTabs() {
   const container = $('detail-source-tabs');
   container.innerHTML = state.currentSources
-    .map(
-      (s, i) => `<button class="source-pill ${i === state.selectedSourceIdx ? 'active' : ''}" data-idx="${i}">${escapeHtml(s.rule.name)} · ${escapeHtml(s.title).slice(0, 14)}</button>`
-    )
+    .map((s, i) => {
+      const label = s.title || (s.items && s.items[0] && (s.items[0].title || s.items[0].name)) || '';
+      const rName = (s.rule && s.rule.name) || s.ruleName || '源';
+      return `<button class="source-pill ${i === state.selectedSourceIdx ? 'active' : ''}" data-idx="${i}">${escapeHtml(rName)}${label ? ' · ' + escapeHtml(label).slice(0, 14) : ''}</button>`;
+    })
     .join('');
 
   container.querySelectorAll('.source-pill').forEach((btn) => {
@@ -583,7 +591,8 @@ async function selectSource(idx) {
   epGrid.innerHTML = '';
 
   try {
-    const roads = await window.komaAPI.rulesRoads(src.rule, src.src);
+    const detailSrc = src.src || (src.items && src.items[0] && src.items[0].src) || '';
+    const roads = await window.komaAPI.rulesRoads(src.rule, detailSrc);
     state.currentRoads = roads || [];
     state.selectedRoadIdx = 0;
     if (!state.currentRoads.length) {
@@ -627,7 +636,10 @@ function renderEpisodes() {
     return;
   }
   epGrid.innerHTML = road.episodes
-    .map((ep, i) => `<button class="ep-btn" data-ep="${i}" title="${escapeHtml(ep.name)}">${escapeHtml(ep.name)}</button>`)
+    .map((ep, i) => {
+      const epName = ep.name || ep.title || `第 ${i + 1} 集`;
+      return `<button class="ep-btn" data-ep="${i}" title="${escapeHtml(epName)}">${escapeHtml(epName)}</button>`;
+    })
     .join('');
 
   epGrid.querySelectorAll('.ep-btn').forEach((btn) => {
@@ -654,14 +666,15 @@ async function playEpisode(epIdx) {
 
   state.playingEpIdx = epIdx;
   const ep = road.episodes[epIdx];
+  const epDisplayName = ep.name || ep.title || `第 ${epIdx + 1} 集`;
 
   const overlay = $('video-player-overlay');
   overlay.classList.remove('hidden');
   $('player-title').textContent = (state.currentAnime && (state.currentAnime.nameCn || state.currentAnime.name)) || '';
-  $('player-ep-name').textContent = ep.name;
+  $('player-ep-name').textContent = epDisplayName;
   $('player-prev-ep').disabled = epIdx <= 0;
   $('player-next-ep').disabled = epIdx >= road.episodes.length - 1;
-  $('player-loading-text').textContent = `正在嗅探「${ep.name}」高清视频流...`;
+  $('player-loading-text').textContent = `正在嗅探「${epDisplayName}」高清视频流...`;
   $('player-loading').classList.remove('hidden');
 
   destroyHls();
@@ -674,7 +687,7 @@ async function playEpisode(epIdx) {
       nameCn: state.currentAnime.nameCn,
       cover: state.currentAnime.cover,
       score: state.currentAnime.score,
-      episodeName: ep.name,
+      episodeName: epDisplayName,
       sourceName: src.rule.name,
     }).then((snap) => {
       state.library = snap;
