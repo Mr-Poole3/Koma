@@ -89,6 +89,11 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
             HostResolver.shared.pageURL(host: host, path: $0.path)
         }
         PageLoader.shared.prewarm(urls: urls)
+
+        // 冷启动 2.8 秒后静默检查国内源（Gitee）新版本，避开启动动画与首屏加载
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2.8) { [weak w] in
+            AppUpdater.shared.checkOnLaunchIfNeeded(from: w?.rootViewController)
+        }
     }
 
     #if targetEnvironment(macCatalyst)

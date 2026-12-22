@@ -277,6 +277,7 @@ final class AppTabBarController: UITabBarController {
             UIKeyCommand(title: "动漫", action: #selector(selectTabCmd(_:)), input: "2", modifierFlags: .command, propertyList: 1),
             UIKeyCommand(title: "历史", action: #selector(selectTabCmd(_:)), input: "3", modifierFlags: .command, propertyList: 2),
             UIKeyCommand(title: "收藏", action: #selector(selectTabCmd(_:)), input: "4", modifierFlags: .command, propertyList: 3),
+            UIKeyCommand(title: "检查更新", action: #selector(checkForUpdateCmd), input: "u", modifierFlags: .command),
         ]
         if activePagedMangaReader != nil {
             let prev = UIKeyCommand(input: UIKeyCommand.inputLeftArrow, modifierFlags: [], action: #selector(mangaPageLeftCmd))
@@ -318,6 +319,10 @@ final class AppTabBarController: UITabBarController {
     @objc private func selectTabCmd(_ sender: UIKeyCommand) {
         guard let idx = sender.propertyList as? Int else { return }
         handleMacTabSelection(idx)
+    }
+
+    @objc private func checkForUpdateCmd() {
+        AppUpdater.shared.checkForUpdate(from: self, userInitiated: true)
     }
 
     @objc private func mangaPageLeftCmd() {

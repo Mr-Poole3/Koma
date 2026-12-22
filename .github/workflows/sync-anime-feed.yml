@@ -75,21 +75,42 @@ jobs:
             echo "Missing secret GITEE_TOKEN"
             exit 1
           fi
-          cd feed
-          git init -b master
-          git add trending.json calendar.json meta.json
-          git -c user.name="Koma Feed Bot" -c user.email="bot@users.noreply.github.com" \
-            commit -m "chore: sync Bangumi anime feed ($(date -u +%Y-%m-%dT%H:%MZ))"
-
-          for attempt in 1 2 3; do
-            echo "Pushing to Gitee (attempt ${attempt}/3)..."
-            if timeout 60 git -c http.lowSpeedLimit=1000 -c http.lowSpeedTime=20 \
-              push --force "https://Cooper31:${GITEE_TOKEN}@gitee.com/Cooper31/koma-anime-feed.git" master; then
+          rm -rf repo
+          if git clone --depth 1 "https://Cooper31:${GITEE_TOKEN}@gitee.com/Cooper31/koma-anime-feed.git" repo; then
+            cp feed/trending.json feed/calendar.json feed/meta.json repo/
+            cd repo
+            git add trending.json calendar.json meta.json
+            if git diff --cached --quiet; then
+              echo "No anime feed changes to push."
               exit 0
             fi
-            if [ "$attempt" -lt 3 ]; then
-              sleep $((attempt * 10))
-            fi
-          done
+            git -c user.name="Koma Feed Bot" -c user.email="bot@users.noreply.github.com" \
+              commit -m "chore: sync Bangumi anime feed ($(date -u +%Y-%m-%dT%H:%MZ))"
+            for attempt in 1 2 3; do
+              echo "Pushing to Gitee (attempt ${attempt}/3)..."
+              if timeout 60 git -c http.lowSpeedLimit=1000 -c http.lowSpeedTime=20 push origin master; then
+                exit 0
+              fi
+              if [ "$attempt" -lt 3 ]; then
+                sleep $((attempt * 10))
+              fi
+            done
+          else
+            cd feed
+            git init -b master
+            git add trending.json calendar.json meta.json
+            git -c user.name="Koma Feed Bot" -c user.email="bot@users.noreply.github.com" \
+              commit -m "chore: sync Bangumi anime feed ($(date -u +%Y-%m-%dT%H:%MZ))"
+            for attempt in 1 2 3; do
+              echo "Force-pushing initial feed to Gitee (attempt ${attempt}/3)..."
+              if timeout 60 git -c http.lowSpeedLimit=1000 -c http.lowSpeedTime=20 \
+                push --force "https://Cooper31:${GITEE_TOKEN}@gitee.com/Cooper31/koma-anime-feed.git" master; then
+                exit 0
+              fi
+              if [ "$attempt" -lt 3 ]; then
+                sleep $((attempt * 10))
+              fi
+            done
+          fi
           echo "Failed to push to Gitee after 3 attempts"
           exit 1
