@@ -181,19 +181,23 @@ class AnimeRuleManager {
     for (const s of DEFAULT_STARTER_RULES) {
       if (!seen.has(s.toLowerCase())) { seen.add(s.toLowerCase()); names.push(s); }
     }
-    for (const item of index.slice(0, 24)) {
+    for (const item of index) {
       const name = item && item.name;
       if (name && !seen.has(name.toLowerCase())) { seen.add(name.toLowerCase()); names.push(name); }
     }
     const fetched = [];
-    await Promise.all(
-      names.map(async (name) => {
-        const rule = await this._fetchMirror(`${encodeURIComponent(name)}.json`, 10000);
-        if (rule && rule.name && (rule.searchURL || rule.searchApi)) {
-          fetched.push(rule);
-        }
-      })
-    );
+    const concurrency = 10;
+    for (let i = 0; i < names.length; i += concurrency) {
+      const chunk = names.slice(i, i + concurrency);
+      await Promise.all(
+        chunk.map(async (name) => {
+          const rule = await this._fetchMirror(`${encodeURIComponent(name)}.json`, 10000);
+          if (rule && rule.name) {
+            fetched.push(rule);
+          }
+        })
+      );
+    }
 
     if (fetched.length > 0) {
       this.state.rules = fetched;
@@ -208,7 +212,7 @@ class AnimeRuleManager {
     const map = new Map((this.state.rules || []).map((r) => [r.name, r]));
     let added = 0;
     for (const r of incoming) {
-      if (r && r.name && r.searchURL) {
+      if (r && r.name) {
         map.set(r.name, r);
         added++;
       }
@@ -245,6 +249,7 @@ class AnimeRuleManager {
   }
 
   async searchByRule(rule, keyword) {
+    if (!rule || !rule.searchURL) return [];
     const encoded = encodeURIComponent(keyword);
     const url = rule.searchURL.replace('@keyword', encoded);
     const body = await this._httpFetch(url, rule);
