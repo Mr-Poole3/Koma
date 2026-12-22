@@ -527,7 +527,9 @@ async function openAnimeDetail(subject) {
     }).catch(() => {});
   }
 
-  searchAnimeSources(subject.nameCn || subject.name);
+  const initialKw = subject.nameCn || subject.name || '';
+  if ($('detail-search-input')) $('detail-search-input').value = initialKw;
+  searchAnimeSources(initialKw);
 }
 
 async function searchAnimeSources(keyword) {
@@ -546,15 +548,18 @@ async function searchAnimeSources(keyword) {
     let rules = await window.komaAPI.rulesList();
     if (!rules || !rules.length) {
       status.textContent = '首次使用，正在同步 Kazumi 规则源...';
-      await window.komaAPI.rulesSync();
+      rules = await window.komaAPI.rulesSync();
     }
+    const enabledRuleCount = (rules || []).filter((r) => r.enabled).length;
+    status.textContent = `正在并发搜索全部 ${enabledRuleCount} 条规则...`;
     const matches = await window.komaAPI.rulesSearch(keyword);
     state.currentSources = matches || [];
     if (!state.currentSources.length) {
-      status.textContent = '未匹配到可用片源，可在右上角「规则」中同步或导入规则。';
+      status.textContent = `已搜索 ${enabledRuleCount} 条规则，未匹配到「${keyword}」，可改用上方输入框搜中文名。`;
       return;
     }
-    status.textContent = `已匹配 ${state.currentSources.length} 个片源`;
+    const uniqRules = new Set(state.currentSources.map((s) => (s.rule && s.rule.name) || s.ruleName)).size;
+    status.textContent = `已搜索 ${enabledRuleCount} 条规则 · 命中 ${uniqRules} 个站 / ${state.currentSources.length} 条结果`;
     renderSourceTabs();
     selectSource(0);
   } catch (err) {
@@ -996,9 +1001,14 @@ function bindGlobalEvents() {
 
   // Anime detail modal events
   $('anime-detail-close').addEventListener('click', () => $('anime-detail-modal').classList.add('hidden'));
-  $('detail-research-btn').addEventListener('click', () => {
-    if (state.currentAnime) searchAnimeSources(state.currentAnime.nameCn || state.currentAnime.name);
-  });
+  const dForm = $('detail-search-form');
+  if (dForm) {
+    dForm.addEventListener('submit', (e) => {
+      e.preventDefault();
+      const kw = ($('detail-search-input').value || '').trim();
+      if (kw) searchAnimeSources(kw);
+    });
+  }
   $('detail-fav-btn').addEventListener('click', async () => {
     if (!state.currentAnime) return;
     const res = await window.komaAPI.toggleAnimeFavorite(state.currentAnime);

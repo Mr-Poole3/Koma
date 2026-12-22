@@ -337,6 +337,26 @@ class AnimeRuleManager {
     const doc = dom.window.document;
     const roadNodes = evalXPath(doc, rule.chapterRoads);
     const roads = [];
+    if (roadNodes.length === 0 && rule.chapterResult) {
+      const directEps = evalXPath(doc, rule.chapterResult);
+      const episodes = [];
+      const seen = new Set();
+      for (const ep of directEps) {
+        const title = (ep.textContent || '').trim() || (ep.getAttribute && ep.getAttribute('title')) || `第 ${episodes.length + 1} 集`;
+        const href = (ep.getAttribute && ep.getAttribute('href')) || '';
+        if (href) {
+          const resolved = resolveURL(href, rule.baseURL || itemSrc);
+          if (!seen.has(resolved)) {
+            seen.add(resolved);
+            episodes.push({ name: title, title, url: resolved });
+          }
+        }
+      }
+      if (episodes.length > 0) {
+        roads.push({ name: '线路 1', episodes });
+      }
+      return roads;
+    }
     roadNodes.forEach((roadNode, idx) => {
       const epNodes = evalXPath(doc, rule.chapterResult, roadNode);
       const episodes = [];
@@ -372,16 +392,25 @@ class AnimeRuleManager {
       })
     );
     const out = [];
+    let emptyCount = 0;
+    let errorCount = 0;
     for (const s of settled) {
-      if (s.status === 'fulfilled' && s.value.items.length > 0) {
-        const top = s.value.items[0];
-        out.push({
-          rule: s.value.rule,
-          ruleName: s.value.rule.name,
-          title: top.title || top.name || '',
-          src: top.src || '',
-          items: s.value.items,
-        });
+      if (s.status === 'fulfilled') {
+        if (s.value.items.length > 0) {
+          for (const item of s.value.items.slice(0, 3)) {
+            out.push({
+              rule: s.value.rule,
+              ruleName: s.value.rule.name,
+              title: item.title || item.name || '',
+              src: item.src || '',
+              items: s.value.items,
+            });
+          }
+        } else {
+          emptyCount++;
+        }
+      } else {
+        errorCount++;
       }
     }
     return out;
