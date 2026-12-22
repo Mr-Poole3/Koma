@@ -679,6 +679,8 @@ async function playEpisode(epIdx) {
   $('player-ep-name').textContent = epDisplayName;
   $('player-prev-ep').disabled = epIdx <= 0;
   $('player-next-ep').disabled = epIdx >= road.episodes.length - 1;
+  $('player-spinner').classList.remove('hidden');
+  $('player-error-actions').classList.add('hidden');
   $('player-loading-text').textContent = `正在嗅探「${epDisplayName}」高清视频流...`;
   $('player-loading').classList.remove('hidden');
 
@@ -702,7 +704,7 @@ async function playEpisode(epIdx) {
   try {
     const result = await window.komaAPI.sniffVideo(ep.url, src.rule);
     if (!result || !result.videoUrl) {
-      $('player-loading-text').textContent = '未能嗅探到直链视频流，请尝试切换线路或片源。';
+      showPlayerError('未能解析到可播放视频流，可点击重新解析或返回切换其他源');
       return;
     }
 
@@ -725,8 +727,7 @@ async function playEpisode(epIdx) {
       });
       hls.on(window.Hls.Events.ERROR, (_e, data) => {
         if (data.fatal) {
-          $('player-loading-text').textContent = '视频流加载中断，建议切换其他线路或片源。';
-          $('player-loading').classList.remove('hidden');
+          showPlayerError('视频流加载中断，可点击重新解析或返回切换其他线路');
         }
       });
     } else {
@@ -737,13 +738,19 @@ async function playEpisode(epIdx) {
         video.play().catch(() => {});
       };
       video.onerror = () => {
-        $('player-loading-text').textContent = '视频播放失败，建议切换其他片源。';
-        $('player-loading').classList.remove('hidden');
+        showPlayerError('视频播放失败，可点击重新解析或返回切换其他片源');
       };
     }
   } catch (err) {
-    $('player-loading-text').textContent = `嗅探失败：${err.message || err}`;
+    showPlayerError(`解析失败：${err.message || err}`);
   }
+}
+
+function showPlayerError(msg) {
+  $('player-spinner').classList.add('hidden');
+  $('player-error-actions').classList.remove('hidden');
+  $('player-loading-text').textContent = msg;
+  $('player-loading').classList.remove('hidden');
 }
 
 function closeVideoPlayer() {
@@ -1054,11 +1061,8 @@ function bindGlobalEvents() {
   $('player-speed').addEventListener('change', (e) => {
     $('anime-video').playbackRate = Number(e.target.value) || 1;
   });
-  $('player-fs-btn').addEventListener('click', () => {
-    const overlay = $('video-player-overlay');
-    if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
-    else overlay.requestFullscreen().catch(() => {});
-  });
+  $('player-retry-btn').addEventListener('click', () => playEpisode(state.playingEpIdx));
+  $('player-error-back-btn').addEventListener('click', closeVideoPlayer);
 
   // Updater controls
   $('check-update-btn').addEventListener('click', () => checkForUpdate(true));
@@ -1128,7 +1132,7 @@ function bindGlobalEvents() {
       if (e.key === ' ' && !isInput) { e.preventDefault(); video.paused ? video.play() : video.pause(); return; }
       if (e.key === 'ArrowLeft') { e.preventDefault(); video.currentTime = Math.max(0, video.currentTime - 10); return; }
       if (e.key === 'ArrowRight') { e.preventDefault(); video.currentTime = Math.min(video.duration || 0, video.currentTime + 10); return; }
-      if (e.key.toLowerCase() === 'f' && !isInput) { e.preventDefault(); $('player-fs-btn').click(); return; }
+      if (e.key.toLowerCase() === 'f' && !isInput) { e.preventDefault(); const ov = $('video-player-overlay'); if (document.fullscreenElement) document.exitFullscreen().catch(() => {}); else ov.requestFullscreen().catch(() => {}); return; }
       return;
     }
 

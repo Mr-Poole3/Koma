@@ -40,6 +40,8 @@ function getOrCreateDeviceId() {
 
 // Dynamic playback header override so HLS/MP4 requests from <video>/hls.js carry required Referer
 const activeStreamHeaders = new Map();
+let lastActiveStreamMeta = null;
+const STREAM_SEG_RE = /\.(m3u8|ts|m4s|mp4|flv|key|aac)(\?|#|$)/i;
 
 function configureSessions() {
   // 1. Manga WebView partition: inject headers, neutralize ads, rewrite bzcover/bzmhimg schemes if any
@@ -73,21 +75,46 @@ function configureSessions() {
     callback({ requestHeaders: headers });
   });
 
-  // 2. Default session (renderer): inject Referer for Bangumi covers & sniffed anime HLS streams
+  // 2. Default session (renderer): inject Referer/UA for Bangumi covers & sniffed anime HLS streams
   session.defaultSession.webRequest.onBeforeSendHeaders((details, callback) => {
     const headers = { ...details.requestHeaders };
     const url = details.url || '';
     if (url.includes('bgm.tv') || url.includes('lain.bgm.tv')) {
       headers['Referer'] = 'https://bgm.tv/';
-    }
-    for (const [origin, meta] of activeStreamHeaders.entries()) {
-      if (url.startsWith(origin) || (meta.host && url.includes(meta.host))) {
-        if (meta.referer) headers['Referer'] = meta.referer;
-        if (meta.userAgent) headers['User-Agent'] = meta.userAgent;
-        break;
+    } else if (/^https?:\/\//i.test(url) && !url.includes('gitee.com')) {
+      let matched = null;
+      for (const [origin, meta] of activeStreamHeaders.entries()) {
+        if (url.startsWith(origin) || (meta.host && url.includes(meta.host))) {
+          matched = meta;
+          break;
+        }
+      }
+      if (!matched && lastActiveStreamMeta && STREAM_SEG_RE.test(url)) {
+        matched = lastActiveStreamMeta;
+      }
+      if (matched) {
+        if (matched.referer) headers['Referer'] = matched.referer;
+        if (matched.userAgent) headers['User-Agent'] = matched.userAgent;
       }
     }
     callback({ requestHeaders: headers });
+  });
+
+  // Bypass missing CORS headers on third-party video CDNs for hls.js (matches native AVPlayer on macOS)
+  session.defaultSession.webRequest.onHeadersReceived((details, callback) => {
+    const url = details.url || '';
+    const isStream =
+      /^https?:\/\//i.test(url) &&
+      (STREAM_SEG_RE.test(url) || Array.from(activeStreamHeaders.keys()).some((o) => url.startsWith(o)));
+    if (!isStream) return callback({});
+    const respHeaders = { ...(details.responseHeaders || {}) };
+    delete respHeaders['access-control-allow-origin'];
+    delete respHeaders['Access-Control-Allow-Origin'];
+    delete respHeaders['access-control-allow-headers'];
+    delete respHeaders['Access-Control-Allow-Headers'];
+    respHeaders['Access-Control-Allow-Origin'] = ['*'];
+    respHeaders['Access-Control-Allow-Headers'] = ['*'];
+    callback({ responseHeaders: respHeaders });
   });
 }
 
@@ -233,11 +260,13 @@ function registerIPC() {
     if (result && result.videoUrl) {
       try {
         const u = new URL(result.videoUrl);
-        activeStreamHeaders.set(u.origin, {
+        const meta = {
           host: u.host,
           referer: result.referer || '',
           userAgent: result.userAgent || '',
-        });
+        };
+        activeStreamHeaders.set(u.origin, meta);
+        lastActiveStreamMeta = meta;
       } catch (_) {}
     }
     return result;

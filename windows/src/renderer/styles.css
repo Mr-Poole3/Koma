@@ -1136,14 +1136,26 @@ body.dark-backdrop .ghost-btn {
 }
 
 .player-top-bar {
-  height: 54px;
-  padding: 0 16px;
+  height: 52px;
+  padding: 0 152px 0 16px;
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  background: linear-gradient(to bottom, rgba(0, 0, 0, 0.85), transparent);
+  background: linear-gradient(to bottom, rgba(0, 0, 0, 0.88), transparent);
   flex-shrink: 0;
+  -webkit-app-region: drag;
+}
+
+.player-top-bar button,
+.player-top-bar select {
+  -webkit-app-region: no-drag;
+}
+
+.player-error-actions {
+  display: flex;
+  gap: 10px;
+  margin-top: 6px;
 }
 
 .player-title-wrap {
