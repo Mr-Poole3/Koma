@@ -905,12 +905,36 @@ body.dark-backdrop .ghost-btn {
 
 .detail-summary {
   margin-top: 10px;
+  padding-right: 8px;
   font-size: 13px;
-  line-height: 1.6;
+  line-height: 1.65;
   color: var(--text-secondary);
-  max-height: 92px;
+  max-height: 96px;
   overflow-y: auto;
   user-select: text;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(128, 128, 136, 0.35) transparent;
+}
+
+.detail-summary::-webkit-scrollbar {
+  width: 5px;
+}
+
+.detail-summary::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.detail-summary::-webkit-scrollbar-thumb {
+  background: rgba(128, 128, 136, 0.35);
+  border-radius: 999px;
+}
+
+.detail-summary::-webkit-scrollbar-thumb:hover {
+  background: rgba(128, 128, 136, 0.6);
+}
+
+.detail-summary::-webkit-scrollbar-button {
+  display: none;
 }
 
 .detail-actions {
@@ -1254,26 +1278,4 @@ body.dark-backdrop .ghost-btn {
   backdrop-filter: blur(12px);
 }
 
-.detail-search-form {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  flex: 1;
-  min-width: 180px;
-}
 
-.detail-search-form input {
-  flex: 1;
-  height: 36px;
-  padding: 0 12px;
-  border-radius: 18px;
-  border: 1px solid var(--border);
-  background: var(--surface-subtle);
-  color: var(--text);
-  font-size: 13px;
-  outline: none;
-}
-
-.detail-search-form input:focus {
-  border-color: var(--text-secondary);
-}

@@ -516,19 +516,19 @@ async function openAnimeDetail(subject) {
   const isFav = await window.komaAPI.isAnimeFavorite(subject.id);
   $('detail-fav-btn').textContent = isFav ? '已收藏' : '收藏';
 
-  // Enrich detail in background if summary is empty
-  if (!subject.summary && subject.id) {
+  // Enrich detail & ensure Chinese summary in background when missing or containing Japanese kana
+  const needsChineseSummary = !subject.summary || /[\u3040-\u30ff]/.test(subject.summary);
+  if (needsChineseSummary && subject.id) {
     window.komaAPI.bangumiDetail(subject.id).then((full) => {
       if (full && state.currentAnime && state.currentAnime.id === subject.id) {
         state.currentAnime = { ...subject, ...full };
-        $('detail-summary').textContent = full.summary || '暂无简介';
+        if (full.summary) $('detail-summary').textContent = full.summary;
         if (full.cover) $('detail-cover').src = full.cover;
       }
     }).catch(() => {});
   }
 
   const initialKw = subject.nameCn || subject.name || '';
-  if ($('detail-search-input')) $('detail-search-input').value = initialKw;
   searchAnimeSources(initialKw);
 }
 
@@ -553,13 +553,18 @@ async function searchAnimeSources(keyword) {
     const enabledRuleCount = (rules || []).filter((r) => r.enabled).length;
     status.textContent = `正在并发搜索全部 ${enabledRuleCount} 条规则...`;
     const matches = await window.komaAPI.rulesSearch(keyword);
-    state.currentSources = matches || [];
+    const seenRuleNames = new Set();
+    state.currentSources = (matches || []).filter((s) => {
+      const rName = ((s.rule && s.rule.name) || s.ruleName || '').toLowerCase();
+      if (!rName || seenRuleNames.has(rName)) return false;
+      seenRuleNames.add(rName);
+      return true;
+    });
     if (!state.currentSources.length) {
-      status.textContent = `已搜索 ${enabledRuleCount} 条规则，未匹配到「${keyword}」，可改用上方输入框搜中文名。`;
+      status.textContent = `已搜索 ${enabledRuleCount} 条规则，未匹配到「${keyword}」。`;
       return;
     }
-    const uniqRules = new Set(state.currentSources.map((s) => (s.rule && s.rule.name) || s.ruleName)).size;
-    status.textContent = `已搜索 ${enabledRuleCount} 条规则 · 命中 ${uniqRules} 个站 / ${state.currentSources.length} 条结果`;
+    status.textContent = `已搜索 ${enabledRuleCount} 条规则 · 命中 ${state.currentSources.length} 个片源`;
     renderSourceTabs();
     selectSource(0);
   } catch (err) {
@@ -571,9 +576,8 @@ function renderSourceTabs() {
   const container = $('detail-source-tabs');
   container.innerHTML = state.currentSources
     .map((s, i) => {
-      const label = s.title || (s.items && s.items[0] && (s.items[0].title || s.items[0].name)) || '';
       const rName = (s.rule && s.rule.name) || s.ruleName || '源';
-      return `<button class="source-pill ${i === state.selectedSourceIdx ? 'active' : ''}" data-idx="${i}">${escapeHtml(rName)}${label ? ' · ' + escapeHtml(label).slice(0, 14) : ''}</button>`;
+      return `<button class="source-pill ${i === state.selectedSourceIdx ? 'active' : ''}" data-idx="${i}">${escapeHtml(rName)}</button>`;
     })
     .join('');
 
@@ -677,8 +681,6 @@ async function playEpisode(epIdx) {
   overlay.classList.remove('hidden');
   $('player-title').textContent = (state.currentAnime && (state.currentAnime.nameCn || state.currentAnime.name)) || '';
   $('player-ep-name').textContent = epDisplayName;
-  $('player-prev-ep').disabled = epIdx <= 0;
-  $('player-next-ep').disabled = epIdx >= road.episodes.length - 1;
   $('player-spinner').classList.remove('hidden');
   $('player-error-actions').classList.add('hidden');
   $('player-loading-text').textContent = `正在嗅探「${epDisplayName}」高清视频流...`;
@@ -722,7 +724,6 @@ async function playEpisode(epIdx) {
       hls.attachMedia(video);
       hls.on(window.Hls.Events.MANIFEST_PARSED, () => {
         $('player-loading').classList.add('hidden');
-        video.playbackRate = Number($('player-speed').value) || 1;
         video.play().catch(() => {});
       });
       hls.on(window.Hls.Events.ERROR, (_e, data) => {
@@ -734,7 +735,6 @@ async function playEpisode(epIdx) {
       video.src = url;
       video.onloadedmetadata = () => {
         $('player-loading').classList.add('hidden');
-        video.playbackRate = Number($('player-speed').value) || 1;
         video.play().catch(() => {});
       };
       video.onerror = () => {
@@ -1008,14 +1008,6 @@ function bindGlobalEvents() {
 
   // Anime detail modal events
   $('anime-detail-close').addEventListener('click', () => $('anime-detail-modal').classList.add('hidden'));
-  const dForm = $('detail-search-form');
-  if (dForm) {
-    dForm.addEventListener('submit', (e) => {
-      e.preventDefault();
-      const kw = ($('detail-search-input').value || '').trim();
-      if (kw) searchAnimeSources(kw);
-    });
-  }
   $('detail-fav-btn').addEventListener('click', async () => {
     if (!state.currentAnime) return;
     const res = await window.komaAPI.toggleAnimeFavorite(state.currentAnime);
@@ -1056,11 +1048,6 @@ function bindGlobalEvents() {
 
   // Video player controls
   $('player-close-btn').addEventListener('click', closeVideoPlayer);
-  $('player-prev-ep').addEventListener('click', () => playEpisode(state.playingEpIdx - 1));
-  $('player-next-ep').addEventListener('click', () => playEpisode(state.playingEpIdx + 1));
-  $('player-speed').addEventListener('change', (e) => {
-    $('anime-video').playbackRate = Number(e.target.value) || 1;
-  });
   $('player-retry-btn').addEventListener('click', () => playEpisode(state.playingEpIdx));
   $('player-error-back-btn').addEventListener('click', closeVideoPlayer);
 

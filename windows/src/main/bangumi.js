@@ -73,7 +73,7 @@ class BangumiService {
       id: s.id,
       name: s.name || '',
       nameCn: (s.name_cn || s.nameCN || s.name || '').trim(),
-      summary: s.summary || '',
+      summary: this._cleanSummary(s.summary || ''),
       cover,
       score: typeof rating.score === 'number' ? rating.score : 0,
       rank: typeof rating.rank === 'number' ? rating.rank : (s.rank || 0),
@@ -152,9 +152,59 @@ class BangumiService {
     return [];
   }
 
+  _cleanSummary(raw) {
+    let text = String(raw || '').trim();
+    if (!text) return '';
+    // Strip trailing original Japanese section when Chinese summary precedes it
+    const markerRe = /\s*(?:\[简介原文\]|【简介原文】|\[原文\]|【原文】|——\s*简介原文)/;
+    const parts = text.split(markerRe);
+    if (parts[0] && parts[0].trim().length >= 12) {
+      text = parts[0].trim();
+    }
+    return text.replace(/\r\n/g, '\n').trim();
+  }
+
+  async _translateToZhCN(text, id) {
+    const cleaned = this._cleanSummary(text);
+    if (!cleaned || !/[\u3040-\u30ff]/.test(cleaned)) return cleaned;
+    const cacheKey = `summary_zh_${id || 'x'}.json`;
+    const cached = this._readCache(cacheKey);
+    if (cached && cached.src === cleaned && cached.zh) return cached.zh;
+
+    const ac = new AbortController();
+    const timer = setTimeout(() => ac.abort(), 8000);
+    try {
+      const url = `https://translate.googleapis.com/translate_a/single?client=gtx&sl=ja&tl=zh-CN&dt=t&q=${encodeURIComponent(cleaned.slice(0, 1200))}`;
+      const res = await getNetFetch()(url, {
+        headers: { 'User-Agent': UA },
+        signal: ac.signal,
+      });
+      if (res.ok) {
+        const json = await res.json();
+        if (Array.isArray(json && json[0])) {
+          const zh = json[0].map((seg) => (seg && seg[0]) || '').join('').trim();
+          if (zh) {
+            this._writeCache(cacheKey, { src: cleaned, zh });
+            return zh;
+          }
+        }
+      }
+    } catch (_) {
+      // ignore translation failure and return original summary
+    } finally {
+      clearTimeout(timer);
+    }
+    return cleaned;
+  }
+
   async fetchSubjectDetail(id) {
     const data = await this._fetchJSON(`https://api.bgm.tv/v0/subjects/${id}`);
-    return data ? this._normalizeSubject(data) : null;
+    if (!data) return null;
+    const norm = this._normalizeSubject(data);
+    if (norm && norm.summary && /[\u3040-\u30ff]/.test(norm.summary)) {
+      norm.summary = await this._translateToZhCN(norm.summary, id);
+    }
+    return norm;
   }
 }
 
