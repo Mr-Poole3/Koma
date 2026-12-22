@@ -72,7 +72,7 @@ class BangumiService {
     return {
       id: s.id,
       name: s.name || '',
-      nameCn: s.name_cn || s.name || '',
+      nameCn: (s.name_cn || s.nameCN || s.name || '').trim(),
       summary: s.summary || '',
       cover,
       score: typeof rating.score === 'number' ? rating.score : 0,
@@ -91,11 +91,11 @@ class BangumiService {
     if (payload && Array.isArray(payload.data)) {
       const list = payload.data.map((r) => this._normalizeSubject(r)).filter(Boolean);
       if (list.length > 0) {
-        this._writeCache('trending.json', list);
+        this._writeCache('trending_v2.json', list);
         return list;
       }
     }
-    return this._readCache('trending.json') || [];
+    return this._readCache('trending_v2.json') || [];
   }
 
   async fetchCalendar() {
@@ -109,10 +109,10 @@ class BangumiService {
         weekday: d.weekday || {},
         items: (d.items || []).map((i) => this._normalizeSubject(i)).filter(Boolean),
       }));
-      this._writeCache('calendar.json', days);
+      this._writeCache('calendar_v2.json', days);
       return days;
     }
-    return this._readCache('calendar.json') || [];
+    return this._readCache('calendar_v2.json') || [];
   }
 
   async searchSubjects(keyword) {
