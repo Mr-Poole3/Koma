@@ -1,0 +1,59 @@
+{
+  "name": "koma-windows",
+  "productName": "Koma",
+  "version": "1.0.0",
+  "description": "Koma — Ad-free Comic & Anime Desktop Reader for Windows (aligned with macOS Koma)",
+  "main": "src/main/main.js",
+  "author": "Koma",
+  "license": "MIT",
+  "scripts": {
+    "start": "electron .",
+    "dist:win": "electron-builder --win nsis --x64",
+    "dist:dir": "electron-builder --win dir --x64",
+    "check": "node -e \"for (const f of ['src/main/main.js','src/main/preload.js','src/main/manga-preload.js','src/main/store.js','src/main/host-resolver.js','src/main/bangumi.js','src/main/anime-rules.js','src/main/video-sniffer.js','src/main/updater.js','src/renderer/app.js']) { require('vm').compileFunction(require('fs').readFileSync(f,'utf8'), [], { filename: f }); } console.log('All JS syntax checks passed!');\""
+  },
+  "dependencies": {
+    "hls.js": "^1.5.18",
+    "jsdom": "^25.0.1"
+  },
+  "devDependencies": {
+    "electron": "^33.3.1",
+    "electron-builder": "^25.1.8"
+  },
+  "build": {
+    "appId": "com.selfuse.koma",
+    "productName": "Koma",
+    "copyright": "Copyright © 2026 Koma",
+    "directories": {
+      "output": "dist"
+    },
+    "files": [
+      "src/**/*",
+      "assets/**/*",
+      "node_modules/**/*",
+      "package.json"
+    ],
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "icon": "assets/icon.png",
+      "artifactName": "Koma-Windows-x64-Setup.exe"
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "Koma",
+      "installerIcon": "assets/icon.png",
+      "uninstallerIcon": "assets/icon.png",
+      "deleteAppDataOnUninstall": false
+    }
+  }
+}

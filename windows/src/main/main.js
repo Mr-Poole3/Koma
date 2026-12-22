@@ -1,0 +1,248 @@
+const path = require('path');
+const fs = require('fs');
+const { app, BrowserWindow, ipcMain, session, shell, nativeTheme } = require('electron');
+const { LocalStore } = require('./store');
+const { HostResolver, USER_AGENT, REFERER } = require('./host-resolver');
+const { BangumiService } = require('./bangumi');
+const { AnimeRuleManager } = require('./anime-rules');
+const { sniffVideoUrl } = require('./video-sniffer');
+const { WindowsUpdater } = require('./updater');
+
+const MANGA_PARTITION = 'persist:koma-manga';
+const AD_HOST_RE = /(googlesyndication|doubleclick|googleadservices|adnxs|popads|exoclick|juicyads|trafficjunky|baozimh.*\/ads|analytics\.google)/i;
+const MANGA_HOST_RE = /(baozimh\.com|bzmgapp\.com|bzcdn\.net|baozicdn\.com|linkdatas\.com|bzmanga\.com)/i;
+
+let mainWindow = null;
+let store = null;
+let hostResolver = null;
+let bangumi = null;
+let ruleManager = null;
+let updater = null;
+
+// Dynamic playback header override so HLS/MP4 requests from <video>/hls.js carry required Referer
+const activeStreamHeaders = new Map();
+
+function configureSessions() {
+  // 1. Manga WebView partition: inject headers, neutralize ads, rewrite bzcover/bzmhimg schemes if any
+  const mangaSes = session.fromPartition(MANGA_PARTITION);
+
+  mangaSes.webRequest.onBeforeRequest((details, callback) => {
+    if (AD_HOST_RE.test(details.url)) {
+      return callback({ cancel: true });
+    }
+    callback({});
+  });
+
+  mangaSes.webRequest.onBeforeSendHeaders((details, callback) => {
+    const headers = { ...details.requestHeaders };
+    if (MANGA_HOST_RE.test(details.url)) {
+      headers['User-Agent'] = USER_AGENT;
+      headers['Referer'] = REFERER;
+    }
+    callback({ requestHeaders: headers });
+  });
+
+  // 2. Default session (renderer): inject Referer for Bangumi covers & sniffed anime HLS streams
+  session.defaultSession.webRequest.onBeforeSendHeaders((details, callback) => {
+    const headers = { ...details.requestHeaders };
+    const url = details.url || '';
+    if (url.includes('bgm.tv') || url.includes('lain.bgm.tv')) {
+      headers['Referer'] = 'https://bgm.tv/';
+    }
+    for (const [origin, meta] of activeStreamHeaders.entries()) {
+      if (url.startsWith(origin) || (meta.host && url.includes(meta.host))) {
+        if (meta.referer) headers['Referer'] = meta.referer;
+        if (meta.userAgent) headers['User-Agent'] = meta.userAgent;
+        break;
+      }
+    }
+    callback({ requestHeaders: headers });
+  });
+}
+
+function getTitleBarOverlayColors(isDark) {
+  return {
+    color: '#00000000',
+    symbolColor: isDark ? '#F5F5F7' : '#111113',
+    height: 36,
+  };
+}
+
+function createWindow() {
+  const isDark = nativeTheme.shouldUseDarkColors;
+  mainWindow = new BrowserWindow({
+    width: 1200,
+    height: 780,
+    minWidth: 720,
+    minHeight: 540,
+    backgroundColor: isDark ? '#0E0E10' : '#FAFAFA',
+    icon: path.join(__dirname, '../../assets/icon.png'),
+    titleBarStyle: 'hidden',
+    titleBarOverlay: getTitleBarOverlayColors(isDark),
+    autoHideMenuBar: true,
+    webPreferences: {
+      preload: path.join(__dirname, 'preload.js'),
+      contextIsolation: true,
+      nodeIntegration: false,
+      webviewTag: true,
+      sandbox: false,
+    },
+  });
+
+  mainWindow.loadFile(path.join(__dirname, '../renderer/index.html'));
+
+  mainWindow.webContents.setWindowOpenHandler(({ url }) => {
+    if (url && url.startsWith('http')) {
+      shell.openExternal(url);
+    }
+    return { action: 'deny' };
+  });
+
+  nativeTheme.on('updated', () => {
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      const dark = nativeTheme.shouldUseDarkColors;
+      mainWindow.setTitleBarOverlay(getTitleBarOverlayColors(dark));
+      mainWindow.webContents.send('theme:changed', dark);
+    }
+  });
+}
+
+function registerIPC() {
+  // App & theme
+  ipcMain.handle('app:init', async () => {
+    const assetsDir = path.join(__dirname, '../../assets');
+    return {
+      version: app.getVersion() || '1.0.0',
+      isDark: nativeTheme.shouldUseDarkColors,
+      mangaHomeUrl: hostResolver.homeURL(),
+      mangaHost: hostResolver.currentHost,
+      mangaPreloadPath: `file://${path.join(__dirname, 'manga-preload.js').replace(/\\/g, '/')}`,
+      mangaPartition: MANGA_PARTITION,
+      themeCss: fs.readFileSync(path.join(assetsDir, 'koma_theme.css'), 'utf8'),
+      searchHideCss: fs.readFileSync(path.join(assetsDir, 'koma_search_hide.css'), 'utf8'),
+      pagerJs: fs.readFileSync(path.join(assetsDir, 'chapter_pager.js'), 'utf8'),
+    };
+  });
+
+  ipcMain.on('ui:set-titlebar-dark', (_e, isDark) => {
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      mainWindow.setTitleBarOverlay(getTitleBarOverlayColors(!!isDark));
+    }
+  });
+
+  ipcMain.handle('host:probe', async () => {
+    const host = await hostResolver.probeAndPick();
+    return { host, homeUrl: hostResolver.homeURL() };
+  });
+
+  ipcMain.handle('host:build-url', (_e, relPath) => hostResolver.pageURL(relPath));
+
+  // KVStore (sync + async for manga webview preload)
+  ipcMain.on('kv:get-sync', (e, key) => {
+    e.returnValue = store.getKV(key);
+  });
+  ipcMain.handle('kv:get', (_e, key) => store.getKV(key));
+  ipcMain.handle('kv:set', (_e, key, value) => {
+    store.setKV(key, value);
+    return true;
+  });
+
+  // Unified Library (Manga & Anime History / Favorites)
+  ipcMain.handle('library:get', () => store.getLibrarySnapshot());
+  ipcMain.handle('library:record-manga-history', (_e, item) => {
+    store.recordMangaHistory(item);
+    return store.getLibrarySnapshot();
+  });
+  ipcMain.handle('library:toggle-manga-fav', (_e, item) => {
+    const added = store.toggleMangaFavorite(item);
+    return { added, snapshot: store.getLibrarySnapshot() };
+  });
+  ipcMain.handle('library:remove-manga', (_e, kind, comicId) => {
+    store.removeMangaItem(kind, comicId);
+    return store.getLibrarySnapshot();
+  });
+  ipcMain.handle('library:record-anime-history', (_e, item) => {
+    store.recordAnimeHistory(item);
+    return store.getLibrarySnapshot();
+  });
+  ipcMain.handle('library:toggle-anime-fav', (_e, item) => {
+    const added = store.toggleAnimeFavorite(item);
+    return { added, snapshot: store.getLibrarySnapshot() };
+  });
+  ipcMain.handle('library:is-anime-fav', (_e, id) => store.isAnimeFavorite(id));
+  ipcMain.handle('library:remove-anime', (_e, kind, id) => {
+    store.removeAnimeItem(kind, id);
+    return store.getLibrarySnapshot();
+  });
+
+  // Bangumi Anime APIs
+  ipcMain.handle('bangumi:trending', () => bangumi.fetchTrending());
+  ipcMain.handle('bangumi:calendar', () => bangumi.fetchCalendar());
+  ipcMain.handle('bangumi:search', (_e, q) => bangumi.searchSubjects(q));
+  ipcMain.handle('bangumi:detail', (_e, id) => bangumi.fetchSubjectDetail(id));
+
+  // KazumiRules Engine
+  ipcMain.handle('rules:list', () => ruleManager.getRules());
+  ipcMain.handle('rules:sync', () => ruleManager.syncRemoteRules());
+  ipcMain.handle('rules:toggle', (_e, name, enabled) => ruleManager.setRuleEnabled(name, enabled));
+  ipcMain.handle('rules:import', (_e, jsonText) => ruleManager.importCustomRule(jsonText));
+  ipcMain.handle('rules:search', (_e, keyword) => ruleManager.searchAllEnabled(keyword));
+  ipcMain.handle('rules:roads', (_e, rule, itemSrc) => ruleManager.fetchRoads(rule, itemSrc));
+
+  // Video Sniffer
+  ipcMain.handle('sniffer:sniff', async (_e, pageUrl, rule) => {
+    const result = await sniffVideoUrl(pageUrl, rule || {});
+    if (result && result.videoUrl) {
+      try {
+        const u = new URL(result.videoUrl);
+        activeStreamHeaders.set(u.origin, {
+          host: u.host,
+          referer: result.referer || '',
+          userAgent: result.userAgent || '',
+        });
+      } catch (_) {}
+    }
+    return result;
+  });
+
+  // Domestic Auto-Updater (Gitee Releases)
+  ipcMain.handle('updater:check', (_e, userInitiated) => updater.checkForUpdate(!!userInitiated));
+  ipcMain.handle('updater:ignore', (_e, version) => {
+    store.setIgnoredUpdateVersion(version);
+    return true;
+  });
+  ipcMain.handle('updater:download', async (_e, release) => {
+    return await updater.downloadAndInstall(release, (progress) => {
+      if (mainWindow && !mainWindow.isDestroyed()) {
+        mainWindow.webContents.send('updater:progress', progress);
+      }
+    });
+  });
+
+  ipcMain.handle('shell:open-external', (_e, url) => {
+    if (url && typeof url === 'string') shell.openExternal(url);
+  });
+}
+
+app.whenReady().then(() => {
+  store = new LocalStore(app.getPath('userData'));
+  hostResolver = new HostResolver();
+  bangumi = new BangumiService(app.getPath('userData'));
+  ruleManager = new AnimeRuleManager(app.getPath('userData'));
+  updater = new WindowsUpdater(store);
+
+  configureSessions();
+  registerIPC();
+  createWindow();
+
+  // Probe fastest BaoziMH entry host in background
+  hostResolver.probeAndPick().catch(() => {});
+
+  app.on('activate', () => {
+    if (BrowserWindow.getAllWindows().length === 0) createWindow();
+  });
+});
+
+app.on('window-all-closed', () => {
+  if (process.platform !== 'darwin') app.quit();
+});

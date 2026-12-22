@@ -1,0 +1,39 @@
+name: Build Windows Installer (Koma-Windows-x64-Setup.exe)
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - "windows/**"
+      - ".github/workflows/build-windows.yml"
+  workflow_dispatch:
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Install dependencies & run syntax check
+        working-directory: windows
+        run: |
+          npm install --no-audit --no-fund
+          npm run check
+
+      - name: Build Windows x64 NSIS Installer
+        working-directory: windows
+        run: npm run dist:win
+
+      - name: Upload Windows Installer artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Koma-Windows-x64-Setup
+          path: windows/dist/Koma-Windows-x64-Setup.exe
+          retention-days: 14

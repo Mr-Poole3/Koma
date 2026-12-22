@@ -1,0 +1,275 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Koma</title>
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <!-- Ambient blurred backdrop for dark-backdrop tabs (History / Favorites) -->
+  <div id="ambient-backdrop" class="ambient-backdrop" aria-hidden="true">
+    <div id="ambient-bg-image" class="ambient-bg-image"></div>
+    <div class="ambient-scrim"></div>
+  </div>
+
+  <!-- Mac-aligned Top Chrome: Centered Koma Logo + Liquid Glass 4-Tab Pill Bar -->
+  <header id="top-chrome" class="top-chrome">
+    <!-- Row 1: Window drag bar + centered Koma Logo -->
+    <div class="titlebar-row">
+      <div class="logo-wrap">
+        <img id="koma-logo" class="koma-logo" src="../../assets/koma-logo.png" alt="Koma" draggable="false" />
+      </div>
+    </div>
+
+    <!-- Row 2: Left sub-controls | Centered Liquid Glass 4-Tab Pill Bar | Right sub-controls -->
+    <div class="chrome-bar-row">
+      <!-- Left contextual controls -->
+      <div class="chrome-side chrome-left">
+        <!-- Manga left controls -->
+        <div id="manga-left-controls" class="control-group">
+          <button id="manga-back-btn" class="glass-icon-btn hidden" title="返回上一页 (Alt+←)">
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"></polyline></svg>
+          </button>
+          <div class="sub-seg" id="manga-mode-seg">
+            <button class="sub-seg-btn active" data-manga-mode="hot">热门</button>
+            <button class="sub-seg-btn" data-manga-mode="category">分类</button>
+          </div>
+          <button id="manga-fav-btn" class="glass-icon-btn hidden" title="收藏当前漫画">
+            <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"></path></svg>
+          </button>
+        </div>
+
+        <!-- Anime left controls -->
+        <div id="anime-left-controls" class="control-group hidden">
+          <div class="sub-seg" id="anime-mode-seg">
+            <button class="sub-seg-btn active" data-anime-mode="trending">热门</button>
+            <button class="sub-seg-btn" data-anime-mode="calendar">放送表</button>
+          </div>
+        </div>
+
+        <!-- Library (History / Favorites) left controls -->
+        <div id="library-left-controls" class="control-group hidden">
+          <div class="sub-seg" id="library-kind-seg">
+            <button class="sub-seg-btn active" data-lib-kind="manga">漫画</button>
+            <button class="sub-seg-btn" data-lib-kind="anime">动漫</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Center: Liquid Glass 4-Tab Capsule Bar -->
+      <nav class="tab-pill-bar" id="tab-pill-bar" role="tablist" aria-label="主导航">
+        <div class="tab-pill-indicator" id="tab-pill-indicator"></div>
+        <button class="tab-btn active" data-tab="manga" role="tab" aria-selected="true">漫画</button>
+        <button class="tab-btn" data-tab="anime" role="tab" aria-selected="false">动漫</button>
+        <button class="tab-btn" data-tab="history" role="tab" aria-selected="false">历史</button>
+        <button class="tab-btn" data-tab="favorites" role="tab" aria-selected="false">收藏</button>
+      </nav>
+
+      <!-- Right contextual controls -->
+      <div class="chrome-side chrome-right">
+        <!-- Manga right controls -->
+        <div id="manga-right-controls" class="control-group">
+          <form id="manga-search-form" class="glass-search">
+            <svg class="search-ico" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line></svg>
+            <input id="manga-search-input" type="text" placeholder="搜索漫画..." autocomplete="off" />
+          </form>
+          <button id="manga-refresh-btn" class="glass-icon-btn" title="刷新页面">
+            <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="23 4 23 10 17 10"></polyline><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"></path></svg>
+          </button>
+        </div>
+
+        <!-- Anime right controls -->
+        <div id="anime-right-controls" class="control-group hidden">
+          <form id="anime-search-form" class="glass-search">
+            <svg class="search-ico" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line></svg>
+            <input id="anime-search-input" type="text" placeholder="搜索动漫..." autocomplete="off" />
+            <button id="anime-search-clear" type="button" class="search-clear hidden" title="清除搜索">×</button>
+          </form>
+          <button id="anime-rules-btn" class="glass-pill-btn" title="管理播放源规则">规则</button>
+        </div>
+
+        <!-- Shared Update Check button -->
+        <button id="check-update-btn" class="glass-icon-btn" title="检查更新 (Ctrl+U)">
+          <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg>
+          <span id="update-dot" class="update-dot hidden"></span>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- Floating Back Pill when top chrome is hidden in chapter reading mode -->
+  <button id="chapter-exit-btn" class="chapter-exit-btn hidden" title="退出阅读返回漫画">
+    <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"></polyline></svg>
+    <span>返回</span>
+  </button>
+
+  <!-- Main Content Stage -->
+  <main id="app-stage" class="app-stage">
+    <!-- TAB 1: MANGA -->
+    <section id="view-manga" class="tab-view active">
+      <!-- Category filter drawer (shown when 分类 is active) -->
+      <div id="manga-category-bar" class="category-bar hidden">
+        <div class="cat-row" id="cat-region-row"></div>
+        <div class="cat-row" id="cat-genre-row"></div>
+      </div>
+      <div class="manga-webview-wrap">
+        <webview id="manga-webview" class="manga-webview" allowpopups="false"></webview>
+        <div id="manga-loading" class="loading-overlay">
+          <div class="spinner"></div>
+          <span>正在连接漫画源...</span>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 2: ANIME -->
+    <section id="view-anime" class="tab-view">
+      <div class="anime-scroll" id="anime-scroll">
+        <div id="anime-weekday-bar" class="weekday-bar hidden"></div>
+        <div id="anime-status-bar" class="anime-status-bar hidden"></div>
+        <div id="anime-grid" class="anime-grid"></div>
+        <div id="anime-empty" class="empty-state hidden">
+          <p id="anime-empty-text">暂无动漫数据</p>
+          <button id="anime-retry-btn" class="primary-btn">重新加载</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 3 & 4: UNIFIED 3D COVER-FLOW LIBRARY (History & Favorites) -->
+    <section id="view-library" class="tab-view library-view">
+      <div id="coverflow-container" class="coverflow-container">
+        <div id="coverflow-stage" class="coverflow-stage"></div>
+        <button id="cf-prev" class="cf-nav-btn cf-prev" title="上一个 (←)">
+          <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"></polyline></svg>
+        </button>
+        <button id="cf-next" class="cf-nav-btn cf-next" title="下一个 (→)">
+          <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"></polyline></svg>
+        </button>
+        <div id="cf-meta" class="cf-meta">
+          <h2 id="cf-title" class="cf-title"></h2>
+          <p id="cf-subtitle" class="cf-subtitle"></p>
+          <div class="cf-actions">
+            <button id="cf-open-btn" class="primary-btn cf-primary">继续阅读</button>
+            <button id="cf-remove-btn" class="ghost-btn cf-danger">移除</button>
+          </div>
+          <div id="cf-counter" class="cf-counter"></div>
+        </div>
+      </div>
+      <div id="library-empty" class="empty-state dark-empty hidden">
+        <p id="library-empty-title">还没有记录</p>
+        <span id="library-empty-sub">去浏览漫画或动漫吧，阅读和观看记录会自动呈现在这里。</span>
+      </div>
+    </section>
+  </main>
+
+  <!-- MODAL: ANIME DETAIL & PLAYBACK SOURCES -->
+  <div id="anime-detail-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+    <div class="modal-card anime-detail-card">
+      <button class="modal-close" id="anime-detail-close" title="关闭 (Esc)">×</button>
+      <div class="detail-hero">
+        <img id="detail-cover" class="detail-cover" alt="" />
+        <div class="detail-info">
+          <h2 id="detail-title" class="detail-title"></h2>
+          <div class="detail-badges">
+            <span id="detail-score" class="badge-score hidden"></span>
+            <span id="detail-date" class="badge-meta hidden"></span>
+          </div>
+          <p id="detail-summary" class="detail-summary"></p>
+          <div class="detail-actions">
+            <button id="detail-fav-btn" class="primary-btn">收藏</button>
+            <button id="detail-research-btn" class="ghost-btn">重新匹配片源</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="detail-sources-section">
+        <div class="section-head">
+          <h3>在线播放源</h3>
+          <span id="detail-source-status" class="status-hint">正在搜索可用片源...</span>
+        </div>
+        <div id="detail-source-tabs" class="pill-strip"></div>
+        <div id="detail-road-tabs" class="pill-strip sub-strip hidden"></div>
+        <div id="detail-episodes" class="episode-grid"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL: KAZUMI RULES MANAGER -->
+  <div id="rules-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+    <div class="modal-card rules-card">
+      <button class="modal-close" id="rules-modal-close" title="关闭">×</button>
+      <div class="modal-header">
+        <h2>动漫规则管理</h2>
+        <button id="rules-sync-btn" class="primary-btn">同步国内规则源</button>
+      </div>
+      <p id="rules-status" class="status-hint">加载中...</p>
+      <div id="rules-list" class="rules-list"></div>
+      <div class="rules-import-box">
+        <textarea id="rules-import-input" rows="3" placeholder="粘贴单条 Kazumi JSON 规则以自定义导入..."></textarea>
+        <button id="rules-import-btn" class="ghost-btn">导入规则</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL: DOMESTIC AUTO-UPDATER (GITEE RELEASES) -->
+  <div id="update-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+    <div class="modal-card update-card">
+      <button class="modal-close" id="update-modal-close" title="关闭">×</button>
+      <h2 id="update-title">发现新版本</h2>
+      <p id="update-version-line" class="update-version-line"></p>
+      <pre id="update-notes" class="update-notes"></pre>
+      <div id="update-progress-wrap" class="update-progress-wrap hidden">
+        <div class="progress-track">
+          <div id="update-progress-bar" class="progress-bar"></div>
+        </div>
+        <span id="update-progress-text" class="progress-text">正在从国内 Gitee 节点下载...</span>
+      </div>
+      <div class="update-actions">
+        <button id="update-now-btn" class="primary-btn">立即下载并安装</button>
+        <button id="update-later-btn" class="ghost-btn">稍后提醒</button>
+        <button id="update-ignore-btn" class="text-btn">忽略此版本</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- OVERLAY: BUILT-IN HLS / MP4 VIDEO PLAYER -->
+  <div id="video-player-overlay" class="player-overlay hidden">
+    <div class="player-top-bar">
+      <button id="player-close-btn" class="player-btn" title="退出播放 (Esc)">
+        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"></polyline></svg>
+        <span>返回</span>
+      </button>
+      <div class="player-title-wrap">
+        <span id="player-title" class="player-title"></span>
+        <span id="player-ep-name" class="player-ep-name"></span>
+      </div>
+      <div class="player-top-actions">
+        <button id="player-prev-ep" class="player-btn">上一集</button>
+        <button id="player-next-ep" class="player-btn">下一集</button>
+        <select id="player-speed" class="player-select" title="倍速">
+          <option value="0.75">0.75x</option>
+          <option value="1" selected>1.0x</option>
+          <option value="1.25">1.25x</option>
+          <option value="1.5">1.5x</option>
+          <option value="2">2.0x</option>
+        </select>
+        <button id="player-fs-btn" class="player-btn" title="全屏 (F)">全屏</button>
+      </div>
+    </div>
+
+    <div class="player-stage">
+      <video id="anime-video" class="anime-video" controls autoplay playsinline></video>
+      <div id="player-loading" class="player-loading hidden">
+        <div class="spinner"></div>
+        <span id="player-loading-text">正在嗅探高清视频流...</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- Toast notification -->
+  <div id="toast" class="toast hidden"></div>
+
+  <script src="../../node_modules/hls.js/dist/hls.min.js"></script>
+  <script src="./app.js"></script>
+</body>
+</html>

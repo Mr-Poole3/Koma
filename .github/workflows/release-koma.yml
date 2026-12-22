@@ -1,4 +1,4 @@
-name: Build & Release Koma (macOS DMG + iOS IPA + Android APK + Gitee)
+name: Build & Release Koma (macOS + Windows + iOS + Android + Gitee)
 
 on:
   push:
@@ -171,8 +171,52 @@ jobs:
           path: Koma-Android.apk
           retention-days: 7
 
+  build-windows:
+    needs: meta
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Inject version into windows/package.json
+        working-directory: windows
+        env:
+          VERSION: ${{ needs.meta.outputs.version }}
+        shell: pwsh
+        run: |
+          $pkg = Get-Content -Raw -Path package.json | ConvertFrom-Json
+          $pkg.version = $env:VERSION
+          $pkg | ConvertTo-Json -Depth 10 | Set-Content -Encoding UTF8 -Path package.json
+
+      - name: Install dependencies & run syntax check
+        working-directory: windows
+        run: |
+          npm install --no-audit --no-fund
+          npm run check
+
+      - name: Build Windows x64 NSIS Installer
+        working-directory: windows
+        run: npm run dist:win
+
+      - name: Verify installer output
+        working-directory: windows
+        shell: pwsh
+        run: Get-Item dist/Koma-Windows-x64-Setup.exe | Format-Table Name, Length
+
+      - name: Upload Windows release artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: koma-windows-artifact
+          path: windows/dist/Koma-Windows-x64-Setup.exe
+          retention-days: 7
+
   publish-releases:
-    needs: [meta, build-apple, build-android]
+    needs: [meta, build-apple, build-android, build-windows]
     runs-on: ubuntu-latest
     steps:
       - name: Download built artifacts
@@ -196,18 +240,21 @@ jobs:
 
           ### 下载说明
           - **macOS (Apple Silicon)**：下载 \`Koma-macOS-arm64.dmg\`，打开后双击「双击安装 Koma」即可安装。
+          - **Windows (x64)**：下载 \`Koma-Windows-x64-Setup.exe\` 双击安装（支持应用内自动更新）。
           - **iOS (iPhone / iPad)**：下载 \`Koma-iOS-unsigned.ipa\`，通过 SideStore / AltStore / TrollStore 覆盖安装。
           - **Android**：下载 \`Koma-Android.apk\` 直接安装（或应用内自动更新）。"
           fi
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" \
               release-files/Koma-macOS-arm64.dmg \
+              release-files/Koma-Windows-x64-Setup.exe \
               release-files/Koma-iOS-unsigned.ipa \
               release-files/Koma-Android.apk \
               --clobber
           else
             gh release create "$TAG" \
               release-files/Koma-macOS-arm64.dmg \
+              release-files/Koma-Windows-x64-Setup.exe \
               release-files/Koma-iOS-unsigned.ipa \
               release-files/Koma-Android.apk \
               --title "Koma ${TAG}" \
@@ -236,10 +283,11 @@ jobs:
           TAG = os.environ["TAG"]
           VERSION = os.environ["VERSION"]
           BUILD_NUM = int(os.environ["BUILD_NUM"])
-          NOTES = os.environ.get("CUSTOM_NOTES", "").strip() or f"Koma {TAG} 三端更新发布（国内 Gitee 高速节点）。"
+          NOTES = os.environ.get("CUSTOM_NOTES", "").strip() or f"Koma {TAG} 四端更新发布（国内 Gitee 高速节点）。"
 
           files = {
               "macos": pathlib.Path("release-files/Koma-macOS-arm64.dmg"),
+              "windows": pathlib.Path("release-files/Koma-Windows-x64-Setup.exe"),
               "ios": pathlib.Path("release-files/Koma-iOS-unsigned.ipa"),
               "android": pathlib.Path("release-files/Koma-Android.apk"),
           }
@@ -304,7 +352,7 @@ jobs:
               uploaded_url = None
               for attempt in range(1, 4):
                   cmd = [
-                      "curl", "-sS", "--max-time", "180",
+                      "curl", "-sS", "--max-time", "240",
                       "-X", "POST",
                       f"https://gitee.com/api/v5/repos/{OWNER}/{REPO}/releases/{rel_id}/attach_files",
                       "-F", f"access_token={TOKEN}",
@@ -341,7 +389,7 @@ jobs:
                       "url": download_urls[plat],
                       "sha256": hashes[plat],
                   }
-                  for plat in ("android", "macos", "ios")
+                  for plat in ("android", "macos", "windows", "ios")
               },
           }
           pathlib.Path("version.json").write_text(
