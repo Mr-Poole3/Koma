@@ -5,6 +5,14 @@ const GITEE_OWNER = 'Cooper31';
 const GITEE_REPO = 'koma-anime-feed';
 const UA = 'Koma-Windows/1.0 (https://github.com/Mr-Poole3/Koma)';
 
+function getNetFetch() {
+  try {
+    const { net } = require('electron');
+    if (net && typeof net.fetch === 'function') return net.fetch.bind(net);
+  } catch (_) {}
+  return globalThis.fetch;
+}
+
 class BangumiService {
   constructor(userDataDir) {
     this.cacheDir = path.join(userDataDir, 'koma-bangumi-cache');
@@ -29,7 +37,7 @@ class BangumiService {
     const ac = new AbortController();
     const timer = setTimeout(() => ac.abort(), timeoutMs);
     try {
-      const res = await fetch(url, {
+      const res = await getNetFetch()(url, {
         headers: { 'User-Agent': UA, Accept: 'application/json' },
         signal: ac.signal,
       });
@@ -113,7 +121,7 @@ class BangumiService {
     const ac = new AbortController();
     const timer = setTimeout(() => ac.abort(), 12000);
     try {
-      const res = await fetch('https://api.bgm.tv/v0/search/subjects?limit=24', {
+      const res = await getNetFetch()('https://api.bgm.tv/v0/search/subjects?limit=24', {
         method: 'POST',
         headers: {
           'User-Agent': UA,

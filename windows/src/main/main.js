@@ -2,7 +2,8 @@ const path = require('path');
 const fs = require('fs');
 const { app, BrowserWindow, ipcMain, session, shell, nativeTheme } = require('electron');
 const { LocalStore } = require('./store');
-const { HostResolver, USER_AGENT, REFERER } = require('./host-resolver');
+const crypto = require('crypto');
+const { HostResolver, USER_AGENT, REFERER, buildMangaHeaders, makeDeviceCode } = require('./host-resolver');
 const { BangumiService } = require('./bangumi');
 const { AnimeRuleManager } = require('./anime-rules');
 const { sniffVideoUrl } = require('./video-sniffer');
@@ -24,6 +25,18 @@ let hostResolver = null;
 let bangumi = null;
 let ruleManager = null;
 let updater = null;
+let cachedDeviceId = null;
+
+function getOrCreateDeviceId() {
+  if (cachedDeviceId) return cachedDeviceId;
+  let id = store ? store.getKV('koma.device_id') : null;
+  if (!id || typeof id !== 'string') {
+    id = crypto.randomUUID().toUpperCase();
+    if (store) store.setKV('koma.device_id', id);
+  }
+  cachedDeviceId = id;
+  return id;
+}
 
 // Dynamic playback header override so HLS/MP4 requests from <video>/hls.js carry required Referer
 const activeStreamHeaders = new Map();
@@ -50,8 +63,12 @@ function configureSessions() {
   mangaSes.webRequest.onBeforeSendHeaders((details, callback) => {
     const headers = { ...details.requestHeaders };
     if (MANGA_HOST_RE.test(details.url)) {
-      headers['User-Agent'] = USER_AGENT;
-      headers['Referer'] = REFERER;
+      const deviceId = getOrCreateDeviceId();
+      const tsid = (store && store.getKV('TSID')) || '';
+      const sigHeaders = buildMangaHeaders(deviceId, tsid);
+      for (const [k, v] of Object.entries(sigHeaders)) {
+        headers[k] = v;
+      }
     }
     callback({ requestHeaders: headers });
   });
@@ -145,7 +162,7 @@ function registerIPC() {
   });
 
   ipcMain.handle('host:probe', async () => {
-    const host = await hostResolver.probeAndPick();
+    const host = await hostResolver.probeAndPick(getOrCreateDeviceId());
     return { host, homeUrl: hostResolver.homeURL() };
   });
 
@@ -257,7 +274,7 @@ app.whenReady().then(() => {
   createWindow();
 
   // Probe fastest BaoziMH entry host in background
-  hostResolver.probeAndPick().catch(() => {});
+  hostResolver.probeAndPick(getOrCreateDeviceId()).catch(() => {});
 
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow();

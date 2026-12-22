@@ -9,7 +9,16 @@ const RULE_MIRRORS = [
   'https://raw.githubusercontent.com/Predidit/KazumiRules/main/',
 ];
 
+const DEFAULT_STARTER_RULES = ['lzizy', 'AGE', 'Fantuan', 'DM84', 'giriGiriLove'];
 const UA = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1';
+
+function getNetFetch() {
+  try {
+    const { net } = require('electron');
+    if (net && typeof net.fetch === 'function') return net.fetch.bind(net);
+  } catch (_) {}
+  return globalThis.fetch;
+}
 
 function normalizeRelativeXPath(expr) {
   return expr
@@ -148,7 +157,7 @@ class AnimeRuleManager {
       const ac = new AbortController();
       const timer = setTimeout(() => ac.abort(), timeoutMs);
       try {
-        const res = await fetch(`${base}${relPath}`, {
+        const res = await getNetFetch()(`${base}${relPath}`, {
           headers: { 'User-Agent': UA },
           signal: ac.signal,
         });
@@ -167,14 +176,20 @@ class AnimeRuleManager {
     const index = await this._fetchMirror('index.json', 12000);
     if (!Array.isArray(index)) return this.getRules();
 
+    const names = [];
+    const seen = new Set();
+    for (const s of DEFAULT_STARTER_RULES) {
+      if (!seen.has(s.toLowerCase())) { seen.add(s.toLowerCase()); names.push(s); }
+    }
+    for (const item of index.slice(0, 24)) {
+      const name = item && item.name;
+      if (name && !seen.has(name.toLowerCase())) { seen.add(name.toLowerCase()); names.push(name); }
+    }
     const fetched = [];
-    const batch = index.slice(0, 24);
     await Promise.all(
-      batch.map(async (item) => {
-        const name = item && item.name;
-        if (!name) return;
+      names.map(async (name) => {
         const rule = await this._fetchMirror(`${encodeURIComponent(name)}.json`, 10000);
-        if (rule && rule.name && rule.searchURL) {
+        if (rule && rule.name && (rule.searchURL || rule.searchApi)) {
           fetched.push(rule);
         }
       })
@@ -217,10 +232,10 @@ class AnimeRuleManager {
         opts.method = 'POST';
         opts.headers['Content-Type'] = 'application/x-www-form-urlencoded';
         opts.body = query || '';
-        const res = await fetch(baseUrl, opts);
+        const res = await getNetFetch()(baseUrl, opts);
         return res.ok ? await res.text() : '';
       }
-      const res = await fetch(url, opts);
+      const res = await getNetFetch()(url, opts);
       return res.ok ? await res.text() : '';
     } catch (_) {
       return '';
