@@ -442,7 +442,7 @@ function renderAnimeGrid() {
     items = state.animeSearchResults;
   } else if (state.animeMode === 'calendar') {
     wdBar.classList.remove('hidden');
-    const dayEntry = state.animeCalendar.find((d) => Number(d.weekdayId) === state.animeWeekday);
+    const dayEntry = state.animeCalendar.find((d) => Number(d.weekdayId || (d.weekday && d.weekday.id)) === state.animeWeekday);
     items = (dayEntry && dayEntry.items) || [];
   } else {
     wdBar.classList.add('hidden');

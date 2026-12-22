@@ -535,8 +535,9 @@ body.chapter-mode .app-stage {
 }
 
 .anime-status-bar {
-  margin-bottom: 14px;
-  font-size: 13px;
+  margin: 18px 0 22px 0;
+  text-align: center;
+  font-size: 13.5px;
   color: var(--text-secondary);
 }
 

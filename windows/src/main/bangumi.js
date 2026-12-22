@@ -97,6 +97,7 @@ class BangumiService {
     }
     if (Array.isArray(payload) && payload.length > 0) {
       const days = payload.map((d) => ({
+        weekdayId: Number(d.weekday && d.weekday.id) || 0,
         weekday: d.weekday || {},
         items: (d.items || []).map((i) => this._normalizeSubject(i)).filter(Boolean),
       }));
