@@ -8,9 +8,15 @@ const { AnimeRuleManager } = require('./anime-rules');
 const { sniffVideoUrl } = require('./video-sniffer');
 const { WindowsUpdater } = require('./updater');
 
+// Disable Chromium TLS 1.3 Post-Quantum Kyber (oversized ClientHello) & QUIC
+// which cause ssl_client_socket_impl net_error -101 (ERR_CONNECTION_RESET) on China ISPs/middleboxes.
+app.commandLine.appendSwitch('disable-features', 'PostQuantumKyber,TLS13EarlyData,UseDnsHttpsSvcbAlpn');
+app.commandLine.appendSwitch('disable-quic');
+
 const MANGA_PARTITION = 'persist:koma-manga';
-const AD_HOST_RE = /(googlesyndication|doubleclick|googleadservices|adnxs|popads|exoclick|juicyads|trafficjunky|baozimh.*\/ads|analytics\.google)/i;
+const AD_HOST_RE = /(googlesyndication|doubleclick|googleadservices|googletagmanager|google-analytics|analytics\.google|fonts\.googleapis|fonts\.gstatic|facebook\.net|connect\.facebook|cloudflareinsights|sentry\.io|adnxs|popads|exoclick|juicyads|trafficjunky|baozimh.*\/ads|cnzz\.com|51\.la|hm\.baidu\.com)/i;
 const MANGA_HOST_RE = /(baozimh\.com|bzmgapp\.com|bzcdn\.net|baozicdn\.com|linkdatas\.com|bzmanga\.com)/i;
+const REWRITE_BARE_HOST_RE = /^https?:\/\/(ioscn\.baozimh\.com|ioscn\.bzmgapp\.com)(\/.*)?$/i;
 
 let mainWindow = null;
 let store = null;
@@ -27,8 +33,16 @@ function configureSessions() {
   const mangaSes = session.fromPartition(MANGA_PARTITION);
 
   mangaSes.webRequest.onBeforeRequest((details, callback) => {
-    if (AD_HOST_RE.test(details.url)) {
+    const url = details.url || '';
+    if (AD_HOST_RE.test(url)) {
       return callback({ cancel: true });
+    }
+    // Rewrite bare ioscn.baozimh.com / ioscn.bzmgapp.com sub-resources to active ioscn1 host
+    // (mirrors PageLoader.swift on macOS/iOS; bare ioscn.* gets WAF/TCP-reset -101).
+    const bareMatch = url.match(REWRITE_BARE_HOST_RE);
+    if (bareMatch) {
+      const targetHost = (hostResolver && hostResolver.currentHost) || 'ioscn1.baozimh.com';
+      return callback({ redirectURL: `https://${targetHost}${bareMatch[2] || ''}` });
     }
     callback({});
   });
@@ -136,6 +150,13 @@ function registerIPC() {
   });
 
   ipcMain.handle('host:build-url', (_e, relPath) => hostResolver.pageURL(relPath));
+  ipcMain.handle('host:switch-fallback', () => {
+    if (hostResolver.pageHosts.length > 1) {
+      const next = hostResolver.pageHosts.find((h) => h !== hostResolver.currentHost);
+      if (next) hostResolver.currentHost = next;
+    }
+    return { host: hostResolver.currentHost, homeUrl: hostResolver.homeURL() };
+  });
 
   // KVStore (sync + async for manga webview preload)
   ipcMain.on('kv:get-sync', (e, key) => {

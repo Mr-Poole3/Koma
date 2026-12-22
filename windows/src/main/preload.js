@@ -7,6 +7,7 @@ contextBridge.exposeInMainWorld('komaAPI', {
 
   probeHost: () => ipcRenderer.invoke('host:probe'),
   buildMangaUrl: (relPath) => ipcRenderer.invoke('host:build-url', relPath),
+  switchFallbackHost: () => ipcRenderer.invoke('host:switch-fallback'),
 
   kvGet: (key) => ipcRenderer.invoke('kv:get', key),
   kvSet: (key, value) => ipcRenderer.invoke('kv:set', key, value),

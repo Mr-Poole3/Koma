@@ -266,8 +266,20 @@ function setupMangaWebview() {
     updateMangaNavChrome(wv, e.url);
   });
 
-  wv.addEventListener('did-fail-load', (e) => {
+  let hostRetryCount = 0;
+  wv.addEventListener('did-fail-load', async (e) => {
     if (e.errorCode === -3) return; // aborted navigation
+    if (e.isMainFrame && hostRetryCount < 1 && [-101, -105, -106, -118, -200, -201, -202].includes(e.errorCode)) {
+      hostRetryCount += 1;
+      try {
+        const next = await window.komaAPI.switchFallbackHost();
+        if (next && next.homeUrl) {
+          state.init.mangaHomeUrl = next.homeUrl;
+          wv.loadURL(next.homeUrl);
+          return;
+        }
+      } catch (_) {}
+    }
     $('manga-loading').classList.add('hidden');
   });
 
