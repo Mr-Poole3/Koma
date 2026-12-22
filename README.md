@@ -1,7 +1,15 @@
 <div align="center">
   <img src="Koma/Resources/Assets.xcassets/AppIcon.appiconset/AppIcon-1024.png" width="112" height="112" alt="Koma App Icon" style="border-radius: 24px;" />
-  <p><strong>纯净无广告 · 漫画与动漫一体化原生客户端</strong></p>
-  <p>为热爱动漫和动画的用户打造，覆盖 macOS、iOS 与 Android 全平台，融合极简视觉与沉浸式 3D 封面画廊</p>
+  <p><strong>Pure & Ad-Free · All-in-One Native Manga & Anime Client</strong></p>
+  <p>Built for manga and anime enthusiasts across macOS, iOS, and Android, pairing minimalist design with an immersive 3D cover gallery</p>
+
+  <p>
+    <strong>English</strong> ·
+    <a href="README.ja.md">日本語</a> ·
+    <a href="README.fr.md">Français</a> ·
+    <a href="README.zh-TW.md">繁體中文</a> ·
+    <a href="README.zh-CN.md">简体中文</a>
+  </p>
 
   <p>
     <a href="https://github.com/Mr-Poole3/Koma/releases/latest">
@@ -26,166 +34,166 @@
   </p>
 
   <p>
-    <a href="#立即下载与安装">立即下载</a> ·
-    <a href="#核心特性">核心特性</a> ·
-    <a href="#界面预览">界面预览</a> ·
-    <a href="#mac-快捷键与触控板">快捷操作</a> ·
-    <a href="#从源码构建">源码构建</a>
+    <a href="#download-and-installation">Download</a> ·
+    <a href="#key-features">Features</a> ·
+    <a href="#screenshots">Screenshots</a> ·
+    <a href="#macos-shortcuts-and-trackpad">Shortcuts</a> ·
+    <a href="#build-from-source">Build from Source</a>
   </p>
 </div>
 
 <br />
 
 <div align="center">
-  <img src="docs/screenshots/mac-manga.jpg" width="100%" alt="Koma macOS 漫画首页" />
+  <img src="docs/screenshots/mac-manga.jpg" width="100%" alt="Koma macOS Manga Home" />
   <br />
-  <sub><strong>Koma for macOS</strong> — 漫画首页 · 顶部居中胶囊栏 · 最近在看续读卡片 · 自适应多列完整封面网格</sub>
+  <sub><strong>Koma for macOS</strong> — Manga Home · Centered Top Capsule Bar · Continue Reading Cards · Adaptive Multi-Column Full-Cover Grid</sub>
 </div>
 
 ---
 
-## 为什么选择 Koma？
+## Why Koma?
 
-**Koma**（意为漫画的「一格 / コマ」）是一款完全开源、零广告、零追踪的跨平台漫画与动漫一体化原生客户端，**为热爱动漫和动画的用户打造**。它以原生 Swift 驱动 **iPhone / iPad / Apple Silicon Mac**，并以原生 Kotlin + Jetpack Compose + Media3 驱动 **Android**，把看漫画与追番收敛进一个克制、高速、纯粹的黑白极简界面中。
+**Koma** (named after the Japanese *koma* / コマ, meaning a single manga panel) is a 100% open-source, zero-ad, zero-tracking cross-platform native manga and anime client **built for manga and anime fans**. Powered by native Swift on **iPhone, iPad, and Apple Silicon Mac** and native Kotlin + Jetpack Compose + Media3 on **Android**, it brings manga reading and anime watching together inside a restrained, fast, monochrome minimalist interface.
 
-## 核心特性
+## Key Features
 
 <table>
   <tr>
     <td width="50%" valign="top">
-      <h3>📚 漫画 × 动漫一体化</h3>
-      <p>首页四大核心入口（<strong>漫画 · 动漫 · 历史 · 收藏</strong>）无缝衔接。漫画侧支持热门榜单、全分类筛选、关键词搜索与条漫/翻页阅读；动漫侧接入 Bangumi 评分与放送时间表，支持多源规则订阅与在线播放。</p>
+      <h3>📚 Unified Manga × Anime</h3>
+      <p>Four core destinations (<strong>Manga · Anime · History · Favorites</strong>) flow seamlessly together. Browse trending charts, full genre filters, keyword search, and vertical-scroll or paged reading for manga; track Bangumi ratings and daily airing schedules with multi-source rule subscriptions and online playback for anime.</p>
     </td>
     <td width="50%" valign="top">
-      <h3>🧊 极简纯净 · 零广告干扰</h3>
-      <p>苹果端深度适配液态玻璃悬浮胶囊导航，安卓端采用原生 Compose 极简悬浮胶囊与明暗自适应主题；去除所有弹窗、贴片、开屏广告与视觉干扰，让画面回归作品本身。</p>
-    </td>
-  </tr>
-  <tr>
-    <td width="50%" valign="top">
-      <h3>🎞️ 3D 弧面封面画廊</h3>
-      <p>历史与收藏页采用统一的全屏封面弥散背景 + 3D 弧面卡片轮播，自动提取当前作品封面色调，底部聚合续看进度、剧集/章节信息与一键操作。</p>
-    </td>
-    <td width="50%" valign="top">
-      <h3>📱 全平台原生体验</h3>
-      <p>iOS / macOS 原生 Swift + AVPlayer 硬解（Mac 支持 <code>⌘1</code>~<code>⌘4</code>、方向键与双指触控板切卡）；Android 原生 Kotlin + Jetpack Compose + Media3 ExoPlayer（倍速、手势快进与自动续播）。</p>
+      <h3>🧊 Minimalist & Zero Ads</h3>
+      <p>Apple platforms feature Liquid Glass floating capsule navigation, while Android uses a native Compose minimalist floating capsule with adaptive light/dark themes. All pop-ups, pre-roll banners, splash ads, and visual clutter are removed so the artwork takes center stage.</p>
     </td>
   </tr>
   <tr>
     <td width="50%" valign="top">
-      <h3>⚡ 三级 CDN 对冲与离线缓存</h3>
-      <p>内置自定义拦截通道与磁盘封面缓存，支持多域名自动探测与三级 CDN 并发回退，章节图片加载更快、切换更稳。</p>
+      <h3>🎞️ 3D Curved Cover Gallery</h3>
+      <p>History and Favorites share a full-screen diffused cover backdrop with a 3D curved card carousel that extracts dominant colors from the active cover and surfaces resume progress, episode/chapter info, and one-tap actions below.</p>
     </td>
     <td width="50%" valign="top">
-      <h3>🔓 100% 开源 · 本地隐私</h3>
-      <p>收藏书架、阅读历史、追番进度与动漫源规则全部保存在本机 SQLite / 本地存储中，无需注册登录、无第三方统计 SDK，全部 Swift 与 Kotlin 源码完全公开。</p>
+      <h3>📱 Truly Native Across Platforms</h3>
+      <p>Native Swift + AVPlayer hardware decoding on iOS/macOS (with <code>⌘1</code>–<code>⌘4</code>, arrow keys, and two-finger trackpad swipes on Mac); native Kotlin + Jetpack Compose + Media3 ExoPlayer on Android (playback speed, gesture seeking, and auto-resume).</p>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <h3>⚡ 3-Tier CDN Hedging & Offline Cache</h3>
+      <p>Built-in custom request interception and disk cover caching with automatic multi-domain probing and 3-tier concurrent CDN fallback for faster chapter loading and smoother page turns.</p>
+    </td>
+    <td width="50%" valign="top">
+      <h3>🔓 100% Open Source & Local Privacy</h3>
+      <p>Favorites, reading history, anime progress, and source rules live entirely in local SQLite / on-device storage. No account required, no third-party analytics SDKs, and every line of Swift and Kotlin code is open.</p>
     </td>
   </tr>
 </table>
 
 ---
 
-## 界面预览
+## Screenshots
 
-### macOS（Apple Silicon）
+### macOS (Apple Silicon)
 
 <table>
   <tr>
     <td width="50%" align="center">
-      <img src="docs/screenshots/mac-showcase.jpg" width="100%" alt="Koma macOS 历史与收藏画廊" />
+      <img src="docs/screenshots/mac-showcase.jpg" width="100%" alt="Koma macOS History and Favorites Gallery" />
       <br />
-      <sub><strong>历史与收藏画廊</strong> — 全屏弥散封面背景 · 3D 弧面轮播 · 漫画与动漫统一收藏与历史</sub>
+      <sub><strong>History & Favorites Gallery</strong> — Full-Screen Diffused Cover Backdrop · 3D Curved Carousel · Unified Manga & Anime Shelf</sub>
     </td>
     <td width="50%" align="center">
-      <img src="docs/screenshots/mac-anime.jpg" width="100%" alt="Koma macOS 动漫首页" />
+      <img src="docs/screenshots/mac-anime.jpg" width="100%" alt="Koma macOS Anime Home" />
       <br />
-      <sub><strong>动漫首页</strong> — Bangumi 实时评分 · 热门番剧与每日放送时间表 · 多源规则管理</sub>
+      <sub><strong>Anime Home</strong> — Live Bangumi Ratings · Trending Shows & Daily Airing Schedule · Multi-Source Rule Manager</sub>
     </td>
   </tr>
 </table>
 
 <div align="center">
-  <img src="docs/screenshots/mac-dmg.jpg" width="68%" alt="Koma macOS 漫画风一键安装包" />
+  <img src="docs/screenshots/mac-dmg.jpg" width="68%" alt="Koma macOS Manga-Style One-Click DMG Installer" />
   <br />
-  <sub><strong>专属漫画风 DMG 安装器</strong> — 打开镜像双击「双击安装 Koma」即可自动部署至应用程序目录</sub>
+  <sub><strong>Custom Manga-Style DMG Installer</strong> — Open the disk image and double-click "双击安装 Koma" (Install Koma) to deploy directly into Applications</sub>
 </div>
 
-### 移动端（iOS / Android 同源极简设计）
+### Mobile (Unified Minimalist Design for iOS & Android)
 
 <table>
   <tr>
     <td width="33.3%" align="center">
-      <img src="docs/screenshots/ios-manga.png" width="100%" alt="Koma 移动端漫画首页" />
+      <img src="docs/screenshots/ios-manga.png" width="100%" alt="Koma Mobile Manga Home" />
       <br />
-      <sub><strong>漫画首页</strong><br />底部悬浮胶囊导航栏</sub>
+      <sub><strong>Manga Home</strong><br />Floating Bottom Capsule Bar</sub>
     </td>
     <td width="33.3%" align="center">
-      <img src="docs/screenshots/ios-anime.png" width="100%" alt="Koma 移动端动漫首页" />
+      <img src="docs/screenshots/ios-anime.png" width="100%" alt="Koma Mobile Anime Home" />
       <br />
-      <sub><strong>动漫首页</strong><br />热门番剧 · 搜索与规则源入口</sub>
+      <sub><strong>Anime Home</strong><br />Trending Anime · Search & Source Rules</sub>
     </td>
     <td width="33.3%" align="center">
-      <img src="docs/screenshots/ios-showcase.png" width="100%" alt="Koma 移动端 3D 收藏画廊" />
+      <img src="docs/screenshots/ios-showcase.png" width="100%" alt="Koma Mobile 3D Favorites Gallery" />
       <br />
-      <sub><strong>3D 收藏画廊</strong><br />手势滑动切换 · 弥散氛围背景</sub>
+      <sub><strong>3D Favorites Gallery</strong><br />Swipe Navigation · Ambient Cover Glow</sub>
     </td>
   </tr>
 </table>
 
 ---
 
-## 立即下载与安装
+## Download and Installation
 
-所有预编译安装包统一发布在 [**GitHub Releases**](https://github.com/Mr-Poole3/Koma/releases/latest)：
+All prebuilt installers are published on [**GitHub Releases**](https://github.com/Mr-Poole3/Koma/releases/latest):
 
-| 平台 | 文件名 | 系统要求 | 安装方式 |
+| Platform | File | Requirements | How to Install |
 | :--- | :--- | :--- | :--- |
-| **macOS** | `Koma-macOS-arm64.dmg` | macOS 13.0+ (Apple Silicon M1/M2/M3/M4) | 双击 `.dmg` → 运行「双击安装 Koma」 |
-| **iOS** | `Koma-iOS-unsigned.ipa` | iOS 15.0+ (iPhone / iPad) | AltStore / SideStore / Sideloadly / TrollStore / 自签证书安装 |
-| **Android** | `Koma-Android.apk` | Android 8.0+ (API 26+) | 下载 `.apk` 直接安装（已签名，免上架直接侧载） |
+| **macOS** | `Koma-macOS-arm64.dmg` | macOS 13.0+ (Apple Silicon M1/M2/M3/M4) | Open `.dmg` → run `"双击安装 Koma"` |
+| **iOS** | `Koma-iOS-unsigned.ipa` | iOS 15.0+ (iPhone / iPad) | Sideload via AltStore / SideStore / Sideloadly / TrollStore / self-signing |
+| **Android** | `Koma-Android.apk` | Android 8.0+ (API 26+) | Download `.apk` and install directly (pre-signed for sideloading) |
 
-### 1. macOS 安装步骤
+### 1. macOS
 
-1. 前往 [Releases 最新版本](https://github.com/Mr-Poole3/Koma/releases/latest) 下载 **`Koma-macOS-arm64.dmg`**。
-2. 双击打开 DMG 镜像，双击中间的 **「双击安装 Koma」** 即可自动完成安装并启动（采用本地 ad-hoc 签名，**永不过期**）。
-3. **首次打开提示处理**：由于未经过 Apple 付费公证，首次运行若提示「无法验证开发者」，请打开 **系统设置 → 隐私与安全性**，在底部点击 **「仍要打开」** 即可；或在终端执行：
+1. Download **`Koma-macOS-arm64.dmg`** from the [latest Release](https://github.com/Mr-Poole3/Koma/releases/latest).
+2. Open the DMG and double-click **`双击安装 Koma`** in the center to install and launch automatically (locally ad-hoc signed, **never expires**).
+3. **First-launch Gatekeeper prompt**: Because the app is not notarized with a paid Apple Developer account, if macOS says the developer cannot be verified, open **System Settings → Privacy & Security** and click **Open Anyway**, or run in Terminal:
    ```bash
    xattr -dr com.apple.quarantine /Applications/Koma.app
    ```
 
-### 2. iOS 安装步骤
+### 2. iOS
 
-> **说明**：iOS 原生独立 App 需以 `.ipa` 签名安装（而非仅用于网页快捷方式的 `.mobileconfig` 描述文件）。
+> **Note**: As a standalone native iOS app, Koma must be signed and installed as an `.ipa` (not a `.mobileconfig` web-clip profile).
 
-- **方式 A（推荐 · 侧载工具）**：下载 Releases 中的 **`Koma-iOS-unsigned.ipa`**，使用 [AltStore](https://altstore.io/)、[SideStore](https://sidestore.io/)、[Sideloadly](https://sideloadly.io/)、TrollStore 或个人自签证书签名安装。
-- **方式 B（Xcode 真机直装）**：连接 iPhone 到 Mac，在仓库内一键编译并安装：
+- **Option A (Recommended · Sideloading)**: Download **`Koma-iOS-unsigned.ipa`** from Releases and sign/install it with [AltStore](https://altstore.io/), [SideStore](https://sidestore.io/), [Sideloadly](https://sideloadly.io/), TrollStore, or your own signing certificate.
+- **Option B (Direct Xcode Deploy)**: Connect your iPhone to a Mac and build/install directly from the repo:
   ```bash
   cd Koma
   ./scripts/auto-deploy-iphone.sh
   ```
 
-### 3. Android 安装步骤
+### 3. Android
 
-1. 前往 [Releases 最新版本](https://github.com/Mr-Poole3/Koma/releases/latest) 下载 **`Koma-Android.apk`**（约 4.3 MB）。
-2. 在手机文件管理器或浏览器下载列表中点击安装包，按系统提示允许「安装未知应用」即可完成安装。
+1. Download **`Koma-Android.apk`** (~4.3 MB) from the [latest Release](https://github.com/Mr-Poole3/Koma/releases/latest).
+2. Open the APK from your file manager or browser downloads and allow "Install unknown apps" when prompted.
 
 ---
 
-## Mac 快捷键与触控板
+## macOS Shortcuts and Trackpad
 
-| 操作 | 作用 | 适用页面 |
+| Action | Behavior | Scope |
 | :--- | :--- | :--- |
-| `⌘1` / `⌘2` / `⌘3` / `⌘4` | 快速切换 **漫画 / 动漫 / 历史 / 收藏** | 全局 |
-| `←` / `→` 方向键 | 切换上一部 / 下一部作品 | 历史 / 收藏 3D 画廊 |
-| 触控板双指左右滑动 | 按滑动距离线性跟手切换（每 150pt 切 1 张） | 历史 / 收藏 3D 画廊 |
-| 点击左右悬浮箭头 | 切换上一部 / 下一部作品 | 历史 / 收藏 3D 画廊 |
+| `⌘1` / `⌘2` / `⌘3` / `⌘4` | Switch between **Manga / Anime / History / Favorites** | Global |
+| `←` / `→` Arrow Keys | Switch to previous / next title | History & Favorites 3D Gallery |
+| Two-finger horizontal trackpad swipe | Smooth linear card switching (1 card per 150pt) | History & Favorites 3D Gallery |
+| Click left / right floating arrows | Switch to previous / next title | History & Favorites 3D Gallery |
 
 ---
 
-## 从源码构建
+## Build from Source
 
-### macOS & iOS（Swift）
-- 环境依赖：macOS（Apple Silicon）+ Xcode 26+ + [XcodeGen](https://github.com/yonaskolb/XcodeGen)（`brew install xcodegen`）
+### macOS & iOS (Swift)
+- Requirements: macOS (Apple Silicon) + Xcode 26+ + [XcodeGen](https://github.com/yonaskolb/XcodeGen) (`brew install xcodegen`)
 
 ```bash
 git clone https://github.com/Mr-Poole3/Koma.git
@@ -194,47 +202,47 @@ xcodegen generate
 ./scripts/build-mac-dmg.sh
 ```
 
-### Android（Kotlin + Jetpack Compose）
-- 环境依赖：JDK 17 + Android SDK (API 35) + Gradle 8.10+
+### Android (Kotlin + Jetpack Compose)
+- Requirements: JDK 17 + Android SDK (API 35) + Gradle 8.10+
 
 ```bash
 git clone https://github.com/Mr-Poole3/Koma.git
 cd Koma
 gradle -p android :app:assembleRelease
-# 输出：android/app/build/outputs/apk/release/app-release.apk
+# Output: android/app/build/outputs/apk/release/app-release.apk
 ```
 
 ---
 
-## 项目结构
+## Project Structure
 
 ```text
-├── README.md                          产品介绍与使用文档
-├── docs/screenshots/                  实机界面截图
+├── README.md / README.*.md            Multilingual documentation (EN / JA / FR / ZH-TW / ZH-CN)
+├── docs/screenshots/                  On-device screenshots
 ├── .github/workflows/
-│   ├── build-android.yml              GitHub Actions 自动编译签名 Android APK
-│   ├── release-koma.yml               GitHub Actions 自动构建 Mac DMG 与 iOS IPA 并发布 Release
-│   └── sync-anime-feed.yml            动漫榜单与时间表数据同步工作流
-├── Koma/                              iOS & macOS 完整原生工程（Swift / UIKit / WKWebView / Mac Catalyst）
-│   ├── project.yml                    XcodeGen 工程声明
-│   ├── Resources/                     图标、启动动画、DMG 背景与 Info.plist
-│   ├── Sources/App/                   主框架、液态玻璃导航、阅读器与主题引擎
-│   ├── Sources/Anime/                 Bangumi 番剧、多源规则引擎、3D 画廊与播放器
-│   ├── Sources/Bridge/                JS 桥接、本地 KV 存储与阅读交互层
-│   ├── Sources/Core/                  本地存储、触觉反馈、HTML 解析桥接与 UA 配置
-│   ├── Sources/Network/               多级 CDN 节点调度与图片缓存
-│   └── scripts/                       Mac DMG 打包、iPhone 自动部署与 Release 发布脚本
-└── android/                           Android 完整原生工程（Kotlin / Jetpack Compose / Media3）
+│   ├── build-android.yml              GitHub Actions workflow to build and sign Android APK
+│   ├── release-koma.yml               GitHub Actions workflow to build Mac DMG & iOS IPA and publish Releases
+│   └── sync-anime-feed.yml            Anime rankings & airing schedule data sync workflow
+├── Koma/                              Full native iOS & macOS project (Swift / UIKit / WKWebView / Mac Catalyst)
+│   ├── project.yml                    XcodeGen project specification
+│   ├── Resources/                     App icons, launch animation, DMG background & Info.plist
+│   ├── Sources/App/                   App shell, Liquid Glass navigation, reader & theme engine
+│   ├── Sources/Anime/                 Bangumi anime feed, multi-source rule engine, 3D gallery & player
+│   ├── Sources/Bridge/                JS bridge, local KV store & reader interaction layer
+│   ├── Sources/Core/                  Local storage, haptics, HTML parsing bridge & UA config
+│   ├── Sources/Network/               Multi-tier CDN routing & image caching
+│   └── scripts/                       Mac DMG packaging, iPhone auto-deploy & Release scripts
+└── android/                           Full native Android project (Kotlin / Jetpack Compose / Media3)
     └── app/src/main/
-        ├── assets/                    漫画极简主题 CSS 与双模式翻页脚本
-        ├── res/                       应用图标、开屏动画与主题配置
-        └── java/com/selfuse/koma/     漫画引擎、动漫规则与嗅探、Media3 播放器、3D 画廊
+        ├── assets/                    Minimalist manga CSS theme & dual-mode paging scripts
+        ├── res/                       App icons, splash animation & theme resources
+        └── java/com/selfuse/koma/     Manga engine, anime rules & sniffer, Media3 player, 3D gallery
 ```
 
 ---
 
-## 开源声明与免责说明
+## Open Source Notice & Disclaimer
 
-- 本项目完全开源，所有客户端源码均位于 `Koma/` 与 `android/`，仅用于个人学习、UI/架构研究与自用体验优化。
-- Koma 不托管任何漫画或视频内容，所有内容均由用户客户端按需实时请求公开站点或用户自行订阅的第三方规则源获取；作品版权归原作者及版权方所有。
-- 请勿将本项目用于任何商业分发或侵权用途。
+- This project is completely open source, with all client source code located under `Koma/` and `android/`. It is intended strictly for personal learning, UI/architecture research, and self-hosted reading/watching convenience.
+- Koma does not host any manga or video content. All content is fetched on demand directly by the user's client from public websites or third-party rule sources subscribed to by the user. All copyrights belong to their respective authors and rights holders.
+- Do not use this project for commercial distribution or copyright infringement.
