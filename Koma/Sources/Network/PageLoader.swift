@@ -1,22 +1,13 @@
 import Foundation
+import CryptoKit
 
-/// 页面 HTML 预取 + 同源改写。
+/// 页面 HTML 预取 + 同源改写 + 磁盘快照兜底 + 多域自动故障转移。
 ///
-/// 为什么需要这一层（实测数据，2026-12-18）：
-///   1. `probeAndPick` 是阻塞的：它并发探测 `pageHosts` 全部候选，用
-///      `DispatchGroup.notify` 等**所有**候选结束。只要有一个域名慢/超时（6s），
-///      首屏就白等 6 秒才发出第一条页面请求。这是"加载条很久"的主因。
-///   2. 页面里的静态资源用的是**绝对地址**且指向另一个域：
-///        https://ioscn.baozimh.com/baozimhapp/bzmh/cn/build/global.min.js?v=...
-///        https://ioscn.baozimh.com/baozimhapp/bzmh/cn/css/ux-p1.css?v=...
-///      页面本身是从 ioscn1 拉的，资源却去 ioscn —— 该域在部分出口直接返回
-///      WAF 403（1732 字节防风页），`global.min.js` 拉不到就等于所有交互失效。
-///      同在 ioscn1 上取同一路径是 200（65755 / 3321 字节），所以把 host 换掉即可。
-///   3. 四个 tab 的 HTML 各自只有 15–25KB（gzip），一次往返 0.5–0.7s，
-///      完全可以启动时并发预取，切 tab 时直接喂字符串给 WebView，网络延迟归零。
-///
-/// 因此：读取 → 改写 host → 内存 LRU 缓存 → `loadHTMLString(html, baseURL: 原地址)`。
-/// baseURL 保持真实页地址，所以相对链接、`location.origin`、Referer 全都正常。
+/// 针对 iOS 杀进程冷启动与长后台休眠恢复：
+///   1. 内存 LRU（5 分钟 TTL）+ 磁盘 HTML 快照双层缓存：杀进程后内存清零，
+///      若冷启动遇弱网/超时，可先用磁盘快照兜底或自动切备用入口域重试，避免首屏白屏。
+///   2. 自动多域故障转移：主入口域失败/超时/5xx 时，自动用同路径切到 `HostResolver.pageHosts` 备用域重试。
+///   3. 页面内指向 `ioscn.baozimh.com` 等旧域的静态资源统一改写到当前入口域。
 final class PageLoader {
     static let shared = PageLoader()
 
@@ -24,9 +15,19 @@ final class PageLoader {
                                    qos: .userInitiated, attributes: .concurrent)
     private let lock = NSLock()
     private var memory: [String: Entry] = [:]
-    private let ttl: TimeInterval = 300           // 首页 10 秒就过期，这里给 5 分钟
+    private let ttl: TimeInterval = 300           // 内存 5 分钟
+    private let diskMaxAge: TimeInterval = 86400 * 3 // 磁盘快照最长保留 3 天，用于断网/冷启动兜底
     private let maxEntries = 12
     private var inflight: [String: [(Result<Payload, Error>) -> Void]] = [:]
+
+    private lazy var diskCacheDir: URL? = {
+        guard let caches = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first else {
+            return nil
+        }
+        let dir = caches.appendingPathComponent("koma-page-html-cache", isDirectory: true)
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        return dir
+    }()
 
     struct Payload {
         let html: String
@@ -51,12 +52,14 @@ final class PageLoader {
 
     // MARK: - 读
 
-    /// 命中缓存同步回调，否则异步取回。回调都在主线程。
-    func html(for url: URL, completion: @escaping (Result<Payload, Error>) -> Void) {
+    /// 命中缓存同步回调，否则异步取回（支持多入口域自动重试 + 磁盘快照兜底）。回调都在主线程。
+    func html(for url: URL,
+              forceRefresh: Bool = false,
+              completion: @escaping (Result<Payload, Error>) -> Void) {
         let key = url.absoluteString
 
         lock.lock()
-        if let e = memory[key], Date().timeIntervalSince(e.at) < ttl {
+        if !forceRefresh, let e = memory[key], Date().timeIntervalSince(e.at) < ttl {
             lock.unlock()
             DispatchQueue.main.async { completion(.success(e.payload)) }
             return
@@ -69,7 +72,25 @@ final class PageLoader {
         inflight[key] = [completion]
         lock.unlock()
 
-        var req = URLRequest(url: url, cachePolicy: .useProtocolCachePolicy, timeoutInterval: 8)
+        let candidates = candidateURLs(for: url)
+        fetchCandidate(candidates, index: 0, originalURL: url, cacheKey: key)
+    }
+
+    private func candidateURLs(for url: URL) -> [URL] {
+        var list: [URL] = [url]
+        guard let currentHost = url.host else { return list }
+        for h in HostResolver.shared.pageHosts where !h.isEmpty && h != currentHost {
+            if var comps = URLComponents(url: url, resolvingAgainstBaseURL: false) {
+                comps.host = h
+                if let alt = comps.url { list.append(alt) }
+            }
+        }
+        return list
+    }
+
+    private func fetchCandidate(_ candidates: [URL], index: Int, originalURL: URL, cacheKey: String) {
+        let targetURL = candidates[index]
+        var req = URLRequest(url: targetURL, cachePolicy: .useProtocolCachePolicy, timeoutInterval: 8)
         HostResolver.signed(&req, referer: HostResolver.shared.referer)
 
         session.dataTask(with: req) { [weak self] data, resp, err in
@@ -82,37 +103,83 @@ final class PageLoader {
             } else if let data, data.count > 1024,
                       let raw = String(data: data, encoding: .utf8),
                       raw.contains("bzmh") || raw.contains("baozimh") {
-                let host = url.host ?? HostResolver.shared.currentPageHost()
+                let host = targetURL.host ?? HostResolver.shared.currentPageHost()
                 let html = Self.rewrite(
                     raw,
                     pageHost: host,
-                    isSearchPage: url.path.contains("/search"),
-                    isChapterPage: url.path.contains("/comic/chapter/")
+                    isSearchPage: targetURL.path.contains("/search"),
+                    isChapterPage: targetURL.path.contains("/comic/chapter/")
                 )
-                result = .success(Payload(html: html, base: url))
+                result = .success(Payload(html: html, base: targetURL))
             } else {
                 result = .failure(PageError.badBody)
+            }
+
+            if case .failure = result {
+                if let failedHost = targetURL.host {
+                    HostResolver.shared.markFailure(failedHost)
+                }
+                if index + 1 < candidates.count {
+                    self.fetchCandidate(candidates, index: index + 1, originalURL: originalURL, cacheKey: cacheKey)
+                    return
+                }
+                // 所有入口域均失败时，尝试使用本地磁盘快照兜底（仅对列表/详情等可复用页，避免冷启动白屏）
+                if let diskPayload = self.readDiskSnapshot(for: originalURL) {
+                    NSLog("[Shell] PageLoader falling back to disk snapshot for \(originalURL.path)")
+                    result = .success(diskPayload)
+                }
+            } else if let okHost = targetURL.host {
+                HostResolver.shared.markSuccess(okHost)
             }
 
             self.io.async {
                 if case .success(let p) = result {
                     self.lock.lock()
-                    self.memory[key] = Entry(payload: p, at: Date())
+                    self.memory[cacheKey] = Entry(payload: p, at: Date())
                     if self.memory.count > self.maxEntries {
                         let oldest = self.memory.min { $0.value.at < $1.value.at }?.key
                         if let oldest { self.memory.removeValue(forKey: oldest) }
                     }
                     self.lock.unlock()
+                    self.writeDiskSnapshot(p, for: originalURL)
                 }
                 self.lock.lock()
-                let waiters = self.inflight.removeValue(forKey: key) ?? []
+                let waiters = self.inflight.removeValue(forKey: cacheKey) ?? []
                 self.lock.unlock()
                 DispatchQueue.main.async { for w in waiters { w(result) } }
             }
         }.resume()
     }
 
-    /// 启动时并发预取四个 tab 的 HTML，切 tab 时就是内存直出。
+    // MARK: - 磁盘快照（杀进程冷启动弱网兜底）
+
+    private func diskFileURL(for url: URL) -> URL? {
+        guard let dir = diskCacheDir else { return nil }
+        let pathKey = (url.path + (url.query.map { "?\($0)" } ?? "")).data(using: .utf8) ?? Data()
+        let digest = SHA256.hash(data: pathKey).map { String(format: "%02x", $0) }.joined()
+        return dir.appendingPathComponent("\(digest).html")
+    }
+
+    private func writeDiskSnapshot(_ payload: Payload, for url: URL) {
+        // 只缓存非搜索、非章节的常规入口/详情页，避免磁盘膨胀
+        guard !url.path.contains("/comic/chapter/"),
+              let file = diskFileURL(for: url) else { return }
+        try? payload.html.write(to: file, atomically: true, encoding: .utf8)
+    }
+
+    private func readDiskSnapshot(for url: URL) -> Payload? {
+        guard let file = diskFileURL(for: url),
+              let attrs = try? FileManager.default.attributesOfItem(atPath: file.path),
+              let mdate = attrs[.modificationDate] as? Date,
+              Date().timeIntervalSince(mdate) < diskMaxAge,
+              let html = try? String(contentsOf: file, encoding: .utf8),
+              html.count > 1024 else {
+            return nil
+        }
+        return Payload(html: html, base: url)
+    }
+
+    /// 启动时并发预取入口 HTML，切 tab 时内存直出。
     func prewarm(urls: [URL]) {
         for url in urls { html(for: url) { _ in } }
     }

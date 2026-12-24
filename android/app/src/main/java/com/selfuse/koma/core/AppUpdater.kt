@@ -288,7 +288,7 @@ object AppUpdater {
             val pageUrl = root.optString("release_page", "")
                 .ifBlank { "https://gitee.com/$GITEE_OWNER/$GITEE_REPO/releases" }
             val sha256 = plat?.optString("sha256", "")?.trim()?.lowercase()?.ifBlank { null }
-            val fileName = Uri.parse(dlUrl).lastPathComponent.orEmpty().ifBlank { "Koma-Android.apk" }
+            val fileName = Uri.parse(dlUrl).lastPathSegment.orEmpty().ifBlank { "Koma-Android.apk" }
 
             ReleaseInfo(
                 version = ver,

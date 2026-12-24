@@ -38,7 +38,10 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.zIndex
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -94,8 +97,8 @@ private fun KomaRootApp() {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
 
-    var selectedTab by remember { mutableIntStateOf(0) }
-    var showLaunchAnimation by remember { mutableStateOf(true) }
+    var selectedTab by rememberSaveable { mutableIntStateOf(0) }
+    var showLaunchAnimation by rememberSaveable { mutableStateOf(true) }
     var isMangaFullScreen by remember { mutableStateOf(false) }
     var pendingMangaUrl by remember { mutableStateOf<String?>(null) }
 
@@ -123,37 +126,50 @@ private fun KomaRootApp() {
     val hideBottomBar = isMangaFullScreen || detailSubject != null || activePlayback != null || showRulesManager
 
     Box(modifier = Modifier.fillMaxSize()) {
-        // Keep MangaHomeScreen alive when switching tabs so WebView scroll & state persist
+        // Keep MangaHomeScreen permanently composed so switching tabs never destroys WebView state
         Box(modifier = Modifier.fillMaxSize()) {
-            if (selectedTab == 0) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .zIndex(if (selectedTab == 0) 1f else 0f)
+                    .graphicsLayer { alpha = if (selectedTab == 0) 1f else 0f }
+            ) {
                 MangaHomeScreen(
+                    isTabVisible = selectedTab == 0,
                     pendingDeepLinkUrl = pendingMangaUrl,
                     onDeepLinkConsumed = { pendingMangaUrl = null },
                     onFullScreenChanged = { isMangaFullScreen = it }
                 )
-            } else if (selectedTab == 1) {
-                AnimeHomeScreen(
-                    onOpenDetail = { detailSubject = it },
-                    onOpenRules = { showRulesManager = true }
-                )
+            }
+            if (selectedTab == 1) {
+                Box(modifier = Modifier.fillMaxSize().zIndex(2f)) {
+                    AnimeHomeScreen(
+                        onOpenDetail = { detailSubject = it },
+                        onOpenRules = { showRulesManager = true }
+                    )
+                }
             } else if (selectedTab == 2) {
-                UnifiedLibraryScreen(
-                    mode = LibraryMode.HISTORY,
-                    onOpenMangaUrl = { url ->
-                        pendingMangaUrl = url
-                        selectedTab = 0
-                    },
-                    onOpenAnimeDetail = { detailSubject = it }
-                )
-            } else {
-                UnifiedLibraryScreen(
-                    mode = LibraryMode.FAVORITES,
-                    onOpenMangaUrl = { url ->
-                        pendingMangaUrl = url
-                        selectedTab = 0
-                    },
-                    onOpenAnimeDetail = { detailSubject = it }
-                )
+                Box(modifier = Modifier.fillMaxSize().zIndex(2f)) {
+                    UnifiedLibraryScreen(
+                        mode = LibraryMode.HISTORY,
+                        onOpenMangaUrl = { url ->
+                            pendingMangaUrl = url
+                            selectedTab = 0
+                        },
+                        onOpenAnimeDetail = { detailSubject = it }
+                    )
+                }
+            } else if (selectedTab == 3) {
+                Box(modifier = Modifier.fillMaxSize().zIndex(2f)) {
+                    UnifiedLibraryScreen(
+                        mode = LibraryMode.FAVORITES,
+                        onOpenMangaUrl = { url ->
+                            pendingMangaUrl = url
+                            selectedTab = 0
+                        },
+                        onOpenAnimeDetail = { detailSubject = it }
+                    )
+                }
             }
         }
 

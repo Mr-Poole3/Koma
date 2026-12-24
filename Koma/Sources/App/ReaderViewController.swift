@@ -33,7 +33,19 @@ final class ReaderViewController: UIViewController {
     private var entryLoaded = false
     private var userPagesDirty = false
     private var userPagesObserver: NSObjectProtocol?
+    private var foregroundObserver: NSObjectProtocol?
+    private var activeObserver: NSObjectProtocol?
     private var loadStarted = Date()
+    /// 记录最后一次有效目标 URL，供 WebContent 进程被杀或冷启动失败后无感恢复
+    private var lastTargetURL: URL?
+    private var needsReloadOnForeground = false
+    private var lastProcessRecoveryAt: Date = .distantPast
+    private var processRecoveryCount = 0
+    private var navFailureRetryCount = 0
+    private var lastHealthProbeAt: Date = .distantPast
+    private let errorOverlay = UIView()
+    private let errorLabel = UILabel()
+    private let errorRetryButton = UIButton(type: .system)
 
     /// 统一计时日志：把「切到某 tab → 首帧 / 完成」的毫秒数打出来，
     /// 便于对比改动前后的首屏与切换耗时（NSLog 只在 Debug 联调时看）。
@@ -73,6 +85,12 @@ final class ReaderViewController: UIViewController {
         drainTimer?.invalidate()
         if let userPagesObserver {
             NotificationCenter.default.removeObserver(userPagesObserver)
+        }
+        if let foregroundObserver {
+            NotificationCenter.default.removeObserver(foregroundObserver)
+        }
+        if let activeObserver {
+            NotificationCenter.default.removeObserver(activeObserver)
         }
     }
 
@@ -121,8 +139,11 @@ final class ReaderViewController: UIViewController {
     func loadPath(_ path: String, resetStack: Bool = false) {
         loadViewIfNeeded()
         entryLoaded = true
+        navFailureRetryCount = 0
+        hideErrorOverlay()
         let host = HostResolver.shared.currentPageHost()
         let url = HostResolver.shared.pageURL(host: host, path: path)
+        lastTargetURL = url
         if resetStack {
             messageRouter.resetStack(to: url)
         }
@@ -155,6 +176,21 @@ final class ReaderViewController: UIViewController {
                 self?.userPagesDirty = true
             }
         }
+        // 监听前台恢复：兜底系统长时间休眠后 WebContent 进程静默死亡或 DOM 被清空导致的白屏
+        foregroundObserver = NotificationCenter.default.addObserver(
+            forName: UIApplication.willEnterForegroundNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            self?.handleAppDidReturnToForeground()
+        }
+        activeObserver = NotificationCenter.default.addObserver(
+            forName: UIApplication.didBecomeActiveNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            self?.handleAppDidReturnToForeground()
+        }
         // 配置刷新纯后台：它要额外一次往返，绝不能挡在首屏前面。
         // 页面加载由 AppTabBarController → activate() → load() 触发。
         HostResolver.shared.refresh()
@@ -178,6 +214,7 @@ final class ReaderViewController: UIViewController {
             guard let self, self.isActive else { return }
             self.dispatchLifecycle("appear")
             self.refreshUserTabIfNeeded()
+            self.verifyWebViewHealthIfNeeded()
         }
     }
 
@@ -315,6 +352,177 @@ final class ReaderViewController: UIViewController {
             progress.trailingAnchor.constraint(equalTo: view.trailingAnchor),
             progress.heightAnchor.constraint(equalToConstant: 2),
         ])
+
+        // 原生加载失败兜底视图：避免网络抖动或进程异常后长期停留空白页
+        errorOverlay.translatesAutoresizingMaskIntoConstraints = false
+        errorOverlay.backgroundColor = .systemBackground
+        errorOverlay.isHidden = true
+
+        errorLabel.translatesAutoresizingMaskIntoConstraints = false
+        errorLabel.text = "页面内容暂时无法加载"
+        errorLabel.textColor = .secondaryLabel
+        errorLabel.font = .systemFont(ofSize: 15, weight: .medium)
+        errorLabel.textAlignment = .center
+        errorLabel.numberOfLines = 0
+
+        var btnCfg = UIButton.Configuration.filled()
+        btnCfg.title = "重新加载"
+        btnCfg.cornerStyle = .capsule
+        btnCfg.contentInsets = NSDirectionalEdgeInsets(top: 10, leading: 24, bottom: 10, trailing: 24)
+        btnCfg.baseBackgroundColor = .label
+        btnCfg.baseForegroundColor = .systemBackground
+        errorRetryButton.configuration = btnCfg
+        errorRetryButton.translatesAutoresizingMaskIntoConstraints = false
+        errorRetryButton.addTarget(self, action: #selector(retryAfterFailure), for: .touchUpInside)
+
+        errorOverlay.addSubview(errorLabel)
+        errorOverlay.addSubview(errorRetryButton)
+        view.addSubview(errorOverlay)
+
+        NSLayoutConstraint.activate([
+            errorOverlay.topAnchor.constraint(equalTo: view.topAnchor),
+            errorOverlay.bottomAnchor.constraint(equalTo: view.bottomAnchor),
+            errorOverlay.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+            errorOverlay.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+
+            errorLabel.centerXAnchor.constraint(equalTo: errorOverlay.centerXAnchor),
+            errorLabel.centerYAnchor.constraint(equalTo: errorOverlay.centerYAnchor, constant: -24),
+            errorLabel.leadingAnchor.constraint(equalTo: errorOverlay.leadingAnchor, constant: 32),
+            errorLabel.trailingAnchor.constraint(equalTo: errorOverlay.trailingAnchor, constant: -32),
+
+            errorRetryButton.topAnchor.constraint(equalTo: errorLabel.bottomAnchor, constant: 18),
+            errorRetryButton.centerXAnchor.constraint(equalTo: errorOverlay.centerXAnchor),
+        ])
+    }
+
+    private func showErrorOverlay(_ message: String = "页面内容暂时无法加载，请点击重试") {
+        errorLabel.text = message
+        errorOverlay.isHidden = false
+    }
+
+    private func hideErrorOverlay() {
+        errorOverlay.isHidden = true
+    }
+
+    @objc private func retryAfterFailure() {
+        navFailureRetryCount = 0
+        processRecoveryCount = 0
+        hideErrorOverlay()
+        recoverCurrentPage(reason: "manual-retry", forceRefresh: true)
+    }
+
+    // MARK: - 进程回收 & 长后台休眠白屏恢复
+
+    private func handleAppDidReturnToForeground() {
+        guard isViewLoaded, entryLoaded else { return }
+        if needsReloadOnForeground {
+            needsReloadOnForeground = false
+            recoverCurrentPage(reason: "foreground-after-bg-terminate", forceRefresh: false)
+            return
+        }
+        guard isActive else { return }
+        verifyWebViewHealthIfNeeded()
+    }
+
+    /// 轻量 DOM / WebContent 探活：捕获系统休眠后未触发 webViewWebContentProcessDidTerminate 却已白屏的情况
+    private func verifyWebViewHealthIfNeeded() {
+        guard isViewLoaded, entryLoaded, let webView, !webView.isLoading else { return }
+        let now = Date()
+        guard now.timeIntervalSince(lastHealthProbeAt) > 1.5 else { return }
+        lastHealthProbeAt = now
+
+        if needsReloadOnForeground {
+            needsReloadOnForeground = false
+            recoverCurrentPage(reason: "pending-bg-terminate", forceRefresh: false)
+            return
+        }
+
+        let currentURL = webView.url?.absoluteString ?? ""
+        if currentURL.isEmpty || currentURL == "about:blank" {
+            recoverCurrentPage(reason: "empty-url", forceRefresh: false)
+            return
+        }
+
+        let probeJS = """
+        (function(){
+          try {
+            var b = document.body;
+            if (!b) return 'empty';
+            var kids = b.children ? b.children.length : 0;
+            var txt = (b.innerText || '').trim().length;
+            var imgs = document.images ? document.images.length : 0;
+            return (kids === 0 && txt === 0 && imgs === 0) ? 'blank' : 'ok';
+          } catch (e) { return 'err'; }
+        })();
+        """
+        webView.evaluateJavaScript(probeJS) { [weak self] result, error in
+            guard let self else { return }
+            if let error {
+                NSLog("[Shell] WebView health probe JS error: \(error.localizedDescription)")
+                self.recoverCurrentPage(reason: "probe-js-error", forceRefresh: false)
+                return
+            }
+            if let status = result as? String, status != "ok" {
+                NSLog("[Shell] WebView health probe detected \(status) DOM, recovering...")
+                self.recoverCurrentPage(reason: "probe-\(status)", forceRefresh: false)
+            }
+        }
+    }
+
+    private func recoverCurrentPage(reason: String, forceRefresh: Bool) {
+        guard isViewLoaded, let webView else { return }
+        let now = Date()
+        if reason != "manual-retry" {
+            if now.timeIntervalSince(lastProcessRecoveryAt) < 10 {
+                processRecoveryCount += 1
+            } else {
+                processRecoveryCount = 1
+            }
+            lastProcessRecoveryAt = now
+            if processRecoveryCount > 3 {
+                NSLog("[Shell] WebView recovery throttled (\(reason))")
+                showErrorOverlay("页面渲染异常，请点击重新加载")
+                return
+            }
+        }
+        NSLog("[Shell] Recovering WebView (\(readerTab.identifier)) reason=\(reason)")
+        hideErrorOverlay()
+
+        if readerTab == .bookshelf || readerTab == .history {
+            let host = HostResolver.shared.currentPageHost()
+            let url = HostResolver.shared.pageURL(host: host, path: readerTab.path)
+            let html = Self.standaloneUserPageHTML(isShelf: readerTab == .bookshelf)
+            webView.loadHTMLString(html, baseURL: url)
+            return
+        }
+
+        let fallbackURL = HostResolver.shared.pageURL(
+            host: HostResolver.shared.currentPageHost(),
+            path: readerTab.path
+        )
+        let targetURL: URL
+        if let saved = lastTargetURL, saved.scheme?.hasPrefix("http") == true {
+            targetURL = saved
+        } else if let cur = webView.url, cur.scheme?.hasPrefix("http") == true {
+            targetURL = cur
+        } else {
+            targetURL = fallbackURL
+        }
+        lastTargetURL = targetURL
+        loadStarted = Date()
+
+        PageLoader.shared.html(for: targetURL, forceRefresh: forceRefresh) { [weak self] result in
+            guard let self else { return }
+            switch result {
+            case .success(let page):
+                self.webView.loadHTMLString(page.html, baseURL: page.base)
+            case .failure:
+                var req = URLRequest(url: targetURL)
+                HostResolver.signed(&req, referer: HostResolver.shared.referer)
+                req.cachePolicy = .useProtocolCachePolicy
+                self.webView.load(req)
+            }
+        }
     }
 
     private func updateReaderChrome() {
@@ -409,8 +617,11 @@ final class ReaderViewController: UIViewController {
         guard !entryLoaded else { return }
         entryLoaded = true
 
+        navFailureRetryCount = 0
+        hideErrorOverlay()
         let host = HostResolver.shared.currentPageHost()
         let url = HostResolver.shared.pageURL(host: host, path: readerTab.path)
+        lastTargetURL = url
         messageRouter.resetStack(to: url)
         NSLog("[Shell] load \(readerTab.identifier) \(url.absoluteString)")
 
@@ -1708,14 +1919,32 @@ extension ReaderViewController {
 #endif
 
 extension ReaderViewController: WKNavigationDelegate, WKUIDelegate {
+    func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+        NSLog("[Shell] webViewWebContentProcessDidTerminate (\(readerTab.identifier))")
+        if UIApplication.shared.applicationState != .active {
+            // 在后台被系统回收：记录标记，等回到前台再重载，避免后台反复拉起又被杀
+            needsReloadOnForeground = true
+        } else {
+            recoverCurrentPage(reason: "webContentProcessDidTerminate", forceRefresh: false)
+        }
+    }
+
     func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
         // 计时锚点：activate() → 首帧提交，优化前后就看这一行
         Self.logTiming("commit", since: loadStarted)
+        if let u = webView.url, u.scheme?.hasPrefix("http") == true {
+            lastTargetURL = u
+        }
+        hideErrorOverlay()
+        navFailureRetryCount = 0
         updateReaderChrome()
     }
 
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
         Self.logTiming("finish", since: loadStarted)
+        hideErrorOverlay()
+        navFailureRetryCount = 0
+        processRecoveryCount = 0
         updateReaderChrome()
         let host = webView.url?.host ?? ""
         if !host.isEmpty, HostResolver.shared.pageHosts.contains(where: { host.hasSuffix($0) }) {
@@ -1728,12 +1957,37 @@ extension ReaderViewController: WKNavigationDelegate, WKUIDelegate {
     }
 
     func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
-        if let host = webView.url?.host { HostResolver.shared.markFailure(host) }
+        handleNavigationFailure(error)
     }
 
     func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!,
                  withError error: Error) {
-        if let host = webView.url?.host { HostResolver.shared.markFailure(host) }
+        handleNavigationFailure(error)
+    }
+
+    private func handleNavigationFailure(_ error: Error) {
+        let nsErr = error as NSError
+        // 忽略用户主动跳转或重复触发产生的中断错误 (-999)
+        if nsErr.domain == NSURLErrorDomain && nsErr.code == NSURLErrorCancelled { return }
+        if let host = (webView.url ?? lastTargetURL)?.host {
+            HostResolver.shared.markFailure(host)
+        }
+        NSLog("[Shell] Navigation failed (\(readerTab.identifier)): \(nsErr.domain) \(nsErr.code) \(nsErr.localizedDescription)")
+
+        if navFailureRetryCount < 2 {
+            navFailureRetryCount += 1
+            let delay = Double(navFailureRetryCount) * 0.6
+            DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
+                guard let self else { return }
+                self.recoverCurrentPage(reason: "nav-fail-retry-\(self.navFailureRetryCount)", forceRefresh: true)
+            }
+            return
+        }
+
+        if webView.url == nil || webView.url?.absoluteString == "about:blank" {
+            entryLoaded = false
+        }
+        showErrorOverlay("网络异常或页面加载失败，请点击重试")
     }
 
     func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction,

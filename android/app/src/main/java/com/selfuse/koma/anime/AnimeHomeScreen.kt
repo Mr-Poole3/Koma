@@ -37,13 +37,18 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -71,8 +76,9 @@ fun AnimeHomeScreen(
     onOpenRules: () -> Unit
 ) {
     val scope = rememberCoroutineScope()
-    var modeIndex by remember { mutableIntStateOf(0) } // 0 = 热门, 1 = 时间表
-    var selectedWeekday by remember {
+    val lifecycleOwner = LocalLifecycleOwner.current
+    var modeIndex by rememberSaveable { mutableIntStateOf(0) } // 0 = 热门, 1 = 时间表
+    var selectedWeekday by rememberSaveable {
         mutableIntStateOf(
             when (Calendar.getInstance().get(Calendar.DAY_OF_WEEK)) {
                 Calendar.MONDAY -> 1
@@ -90,18 +96,41 @@ fun AnimeHomeScreen(
     var calendarMap by remember { mutableStateOf(BangumiService.cachedCalendar()) }
     var searchResults by remember { mutableStateOf<List<AnimeSubject>>(emptyList()) }
     var isSearchActive by remember { mutableStateOf(false) }
-    var searchQuery by remember { mutableStateOf("") }
+    var searchQuery by rememberSaveable { mutableStateOf("") }
     var isLoading by remember { mutableStateOf(trending.isEmpty()) }
     var isLoadingMore by remember { mutableStateOf(false) }
     var hasMore by remember { mutableStateOf(true) }
 
+    fun refreshIfNeeded(force: Boolean = false) {
+        if (!force && trending.isNotEmpty() && calendarMap.isNotEmpty()) return
+        scope.launch {
+            if (trending.isEmpty()) isLoading = true
+            if (force || trending.isEmpty()) {
+                val freshTrending = BangumiService.fetchTrending()
+                if (freshTrending.isNotEmpty()) trending = freshTrending
+            }
+            isLoading = false
+            if (force || calendarMap.isEmpty()) {
+                val freshCal = BangumiService.fetchCalendar()
+                if (freshCal.isNotEmpty()) calendarMap = freshCal
+            }
+        }
+    }
+
     LaunchedEffect(Unit) {
-        isLoading = trending.isEmpty()
-        val freshTrending = BangumiService.fetchTrending()
-        if (freshTrending.isNotEmpty()) trending = freshTrending
-        isLoading = false
-        val freshCal = BangumiService.fetchCalendar()
-        if (freshCal.isNotEmpty()) calendarMap = freshCal
+        refreshIfNeeded(force = true)
+    }
+
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                refreshIfNeeded(force = false)
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+        }
     }
 
     val displayedItems: List<AnimeSubject> = when {

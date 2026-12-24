@@ -62,6 +62,13 @@ final class AnimeHomeViewController: UIViewController {
     }()
     private let spinner = UIActivityIndicatorView(style: .medium)
     private var lastCollectionWidth: CGFloat = 0
+    private var foregroundObserver: NSObjectProtocol?
+
+    deinit {
+        if let foregroundObserver {
+            NotificationCenter.default.removeObserver(foregroundObserver)
+        }
+    }
 
     override func viewDidLoad() {
         super.viewDidLoad()
@@ -81,6 +88,19 @@ final class AnimeHomeViewController: UIViewController {
         // 首次启动后台预拉取默认免盾规则
         AnimeRuleStore.shared.bootstrapIfNeeded {}
         loadCurrentMode(force: true)
+
+        // 后台休眠回前台时若当前列表为空（例如杀进程重启后首次弱网失败），自动补拉一次
+        foregroundObserver = NotificationCenter.default.addObserver(
+            forName: UIApplication.willEnterForegroundNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            guard let self else { return }
+            let emptyNow = (self.mode == .trending) ? self.trendingItems.isEmpty : (self.calendarMap[self.selectedWeekday]?.isEmpty ?? true)
+            if emptyNow && !self.isSearching {
+                self.loadCurrentMode(force: true)
+            }
+        }
     }
 
     override func viewDidLayoutSubviews() {

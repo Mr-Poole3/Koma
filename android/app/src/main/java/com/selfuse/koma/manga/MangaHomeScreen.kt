@@ -3,8 +3,11 @@ package com.selfuse.koma.manga
 import android.annotation.SuppressLint
 import android.graphics.Bitmap
 import android.graphics.Color
+import android.net.Uri
 import android.view.ViewGroup
+import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebChromeClient
+import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import android.webkit.WebSettings
@@ -41,6 +44,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -48,13 +53,17 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -70,6 +79,10 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.selfuse.koma.R
 import com.selfuse.koma.core.UserAgent
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.net.URLEncoder
 
@@ -123,22 +136,33 @@ private val MANGA_CATEGORIES = listOf(
 fun MangaHomeScreen(
     pendingDeepLinkUrl: String?,
     onDeepLinkConsumed: () -> Unit,
-    onFullScreenChanged: (Boolean) -> Unit
+    onFullScreenChanged: (Boolean) -> Unit,
+    isTabVisible: Boolean = true
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val lifecycleOwner = LocalLifecycleOwner.current
     val isDark = isSystemInDarkTheme()
 
-    var modeIndex by remember { mutableIntStateOf(0) } // 0 = 热门, 1 = 分类
-    var selectedCategoryIdx by remember { mutableIntStateOf(0) }
+    var modeIndex by rememberSaveable { mutableIntStateOf(0) } // 0 = 热门, 1 = 分类
+    var selectedCategoryIdx by rememberSaveable { mutableIntStateOf(0) }
     var isSearchActive by remember { mutableStateOf(false) }
     var searchQuery by remember { mutableStateOf("") }
-    var activeSearchKeyword by remember { mutableStateOf("") }
+    var activeSearchKeyword by rememberSaveable { mutableStateOf("") }
     var isLoading by remember { mutableStateOf(true) }
     var loadProgress by remember { mutableIntStateOf(0) }
-    var currentUrl by remember { mutableStateOf(HostResolver.pageUrl(HostResolver.fallbackHomePath)) }
+    var currentUrl by rememberSaveable { mutableStateOf(HostResolver.pageUrl(HostResolver.fallbackHomePath)) }
     val urlStack = remember { mutableStateListOf<String>() }
     var webViewRef by remember { mutableStateOf<WebView?>(null) }
+
+    // Renderer crash / background suspension recovery state
+    var webViewGeneration by remember { mutableIntStateOf(0) }
+    var loadFailed by remember { mutableStateOf(false) }
+    var errorMessage by remember { mutableStateOf<String?>(null) }
+    var navFailureRetryCount by remember { mutableIntStateOf(0) }
+    var renderRecoveryCount by remember { mutableIntStateOf(0) }
+    var lastRenderRecoveryAt by remember { mutableLongStateOf(0L) }
+    var pendingReloadOnResume by remember { mutableStateOf(false) }
 
     val isChapterPage = currentUrl.contains("/comic/chapter/")
     val isDetailPage = currentUrl.contains("/comic/") && !isChapterPage
@@ -149,20 +173,113 @@ fun MangaHomeScreen(
         onFullScreenChanged(isChapterPage)
     }
 
-    fun loadUrlSmart(url: String, pushStack: Boolean = true) {
+    fun loadUrlSmart(
+        url: String,
+        pushStack: Boolean = true,
+        forceRefresh: Boolean = false,
+        targetWebView: WebView? = null
+    ) {
         if (pushStack && (urlStack.isEmpty() || urlStack.last() != url)) {
             urlStack.add(url)
         }
         currentUrl = url
         isLoading = true
+        loadFailed = false
+        errorMessage = null
         scope.launch {
-            val result = PageLoader.fetchPage(url)
-            val wv = webViewRef ?: return@launch
+            val result = PageLoader.fetchPage(url, forceRefresh = forceRefresh)
+            val wv = targetWebView ?: webViewRef ?: return@launch
             result.onSuccess { page ->
                 wv.loadDataWithBaseURL(page.baseUrl, page.html, "text/html", "UTF-8", page.baseUrl)
             }.onFailure {
                 wv.loadUrl(url, UserAgent.headers(HostResolver.referer))
             }
+        }
+    }
+
+    fun recreateWebView() {
+        val now = System.currentTimeMillis()
+        if (now - lastRenderRecoveryAt > 10_000L) {
+            renderRecoveryCount = 0
+        }
+        if (renderRecoveryCount >= 3) {
+            isLoading = false
+            loadFailed = true
+            errorMessage = "渲染进程异常，请点击重新加载"
+            return
+        }
+        renderRecoveryCount += 1
+        lastRenderRecoveryAt = now
+        val old = webViewRef
+        webViewRef = null
+        if (old != null) {
+            runCatching {
+                (old.parent as? ViewGroup)?.removeView(old)
+                old.stopLoading()
+                old.destroy()
+            }
+        }
+        loadFailed = false
+        errorMessage = null
+        isLoading = true
+        webViewGeneration += 1
+    }
+
+    fun verifyWebViewHealth() {
+        if (pendingReloadOnResume) {
+            pendingReloadOnResume = false
+            if (webViewRef == null) {
+                recreateWebView()
+            } else {
+                loadUrlSmart(currentUrl, pushStack = false, forceRefresh = true)
+            }
+            return
+        }
+        if (loadFailed) {
+            navFailureRetryCount = 0
+            loadUrlSmart(currentUrl, pushStack = false, forceRefresh = true)
+            return
+        }
+        val wv = webViewRef
+        if (wv == null) {
+            recreateWebView()
+            return
+        }
+        runCatching {
+            wv.onResume()
+            wv.resumeTimers()
+        }
+        if (isLoading) return
+        val probeJs = "(function(){if(!document||!document.body)return 'empty';var h=(location&&location.href)||'';if(!h||h==='about:blank')return 'blank';var t=(document.body.innerText||'').trim().length;var i=document.images?document.images.length:0;var c=document.body.children?document.body.children.length:0;return (c===0&&t===0&&i===0)?'empty':'ok';})()"
+        wv.evaluateJavascript(probeJs) { raw ->
+            val v = raw?.trim()?.trim('"') ?: "empty"
+            if (v == "null" || v == "empty" || v == "blank") {
+                loadUrlSmart(currentUrl, pushStack = false, forceRefresh = true)
+            }
+        }
+    }
+
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            when (event) {
+                Lifecycle.Event.ON_PAUSE -> {
+                    runCatching { webViewRef?.onPause() }
+                }
+                Lifecycle.Event.ON_RESUME -> {
+                    verifyWebViewHealth()
+                }
+                else -> Unit
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+        }
+    }
+
+    LaunchedEffect(isTabVisible) {
+        if (isTabVisible) {
+            verifyWebViewHealth()
         }
     }
 
@@ -192,7 +309,7 @@ fun MangaHomeScreen(
         }
     }
 
-    BackHandler(enabled = !showRootChrome || isSearchActive) {
+    BackHandler(enabled = isTabVisible && (!showRootChrome || isSearchActive)) {
         goBackInternal()
     }
 
@@ -210,7 +327,7 @@ fun MangaHomeScreen(
                 loadUrlSmart(HostResolver.pageUrl(HostResolver.fallbackHomePath), pushStack = true)
             },
             onOpenSearch = { isSearchActive = true },
-            onReload = { loadUrlSmart(currentUrl, pushStack = false) }
+            onReload = { loadUrlSmart(currentUrl, pushStack = false, forceRefresh = true) }
         )
     }
 
@@ -436,78 +553,185 @@ fun MangaHomeScreen(
             )
         }
 
-        // Embedded Manga WebView
-        AndroidView(
+        // Embedded Manga WebView with renderer-crash recovery & native retry overlay
+        Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .weight(1f),
-            factory = { ctx ->
-                WebView(ctx).apply {
-                    layoutParams = ViewGroup.LayoutParams(
-                        ViewGroup.LayoutParams.MATCH_PARENT,
-                        ViewGroup.LayoutParams.MATCH_PARENT
+                .weight(1f)
+        ) {
+            key(webViewGeneration) {
+                AndroidView(
+                    modifier = Modifier.fillMaxSize(),
+                    factory = { ctx ->
+                        WebView(ctx).apply {
+                            layoutParams = ViewGroup.LayoutParams(
+                                ViewGroup.LayoutParams.MATCH_PARENT,
+                                ViewGroup.LayoutParams.MATCH_PARENT
+                            )
+                            setBackgroundColor(if (isDark) Color.BLACK else Color.WHITE)
+                            settings.apply {
+                                javaScriptEnabled = true
+                                domStorageEnabled = true
+                                databaseEnabled = true
+                                loadsImagesAutomatically = true
+                                mixedContentMode = WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
+                                userAgentString = UserAgent.APP
+                                cacheMode = WebSettings.LOAD_DEFAULT
+                                useWideViewPort = true
+                                loadWithOverviewMode = true
+                                builtInZoomControls = false
+                            }
+                            addJavascriptInterface(bridge, "AndroidBridge")
+                            webChromeClient = object : WebChromeClient() {
+                                override fun onProgressChanged(view: WebView?, newProgress: Int) {
+                                    loadProgress = newProgress
+                                    if (newProgress >= 95) isLoading = false
+                                }
+                            }
+                            webViewClient = object : WebViewClient() {
+                                override fun shouldInterceptRequest(
+                                    view: WebView?,
+                                    request: WebResourceRequest?
+                                ): WebResourceResponse? {
+                                    val reqUrl = request?.url?.toString() ?: return null
+                                    return PageLoader.interceptImageRequest(reqUrl)
+                                }
+
+                                override fun shouldOverrideUrlLoading(
+                                    view: WebView?,
+                                    request: WebResourceRequest?
+                                ): Boolean {
+                                    val target = request?.url?.toString() ?: return false
+                                    if (target.contains("/baozimhapp/")) {
+                                        loadUrlSmart(target, pushStack = true)
+                                        return true
+                                    }
+                                    return false
+                                }
+
+                                override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
+                                    isLoading = true
+                                    loadFailed = false
+                                    errorMessage = null
+                                    view?.evaluateJavascript(PageLoader.BOOTSTRAP_BRIDGE_JS, null)
+                                }
+
+                                override fun onPageFinished(view: WebView?, url: String?) {
+                                    isLoading = false
+                                    navFailureRetryCount = 0
+                                    loadFailed = false
+                                    errorMessage = null
+                                    val wv = view ?: return
+                                    wv.evaluateJavascript(PageLoader.BOOTSTRAP_BRIDGE_JS, null)
+                                    wv.evaluateJavascript(PageLoader.COVER_BOOST_JS, null)
+                                    val activeUrl = url ?: currentUrl
+                                    if (activeUrl.contains("/comic/chapter/")) {
+                                        wv.evaluateJavascript(PageLoader.getChapterPagerJs(), null)
+                                    }
+                                }
+
+                                override fun onReceivedError(
+                                    view: WebView?,
+                                    request: WebResourceRequest?,
+                                    error: WebResourceError?
+                                ) {
+                                    if (request?.isForMainFrame != true) return
+                                    val failedHost = runCatching { Uri.parse(currentUrl).host }.getOrNull()
+                                    if (!failedHost.isNullOrBlank()) {
+                                        HostResolver.markFailure(failedHost)
+                                    }
+                                    if (navFailureRetryCount < 2) {
+                                        navFailureRetryCount += 1
+                                        val attempt = navFailureRetryCount
+                                        scope.launch {
+                                            delay(700L * attempt)
+                                            loadUrlSmart(currentUrl, pushStack = false, forceRefresh = true)
+                                        }
+                                    } else {
+                                        isLoading = false
+                                        loadFailed = true
+                                        errorMessage = error?.description?.toString()?.takeIf { it.isNotBlank() }
+                                            ?: "页面内容暂时无法加载，请检查网络后重试"
+                                    }
+                                }
+
+                                override fun onRenderProcessGone(
+                                    view: WebView?,
+                                    detail: RenderProcessGoneDetail?
+                                ): Boolean {
+                                    if (view != null) {
+                                        runCatching {
+                                            (view.parent as? ViewGroup)?.removeView(view)
+                                            view.destroy()
+                                        }
+                                    }
+                                    if (webViewRef == view) {
+                                        webViewRef = null
+                                    }
+                                    val isForeground = lifecycleOwner.lifecycle.currentState
+                                        .isAtLeast(Lifecycle.State.RESUMED)
+                                    if (isForeground) {
+                                        recreateWebView()
+                                    } else {
+                                        pendingReloadOnResume = true
+                                    }
+                                    return true
+                                }
+                            }
+                            webViewRef = this
+                            loadUrlSmart(
+                                url = currentUrl,
+                                pushStack = urlStack.isEmpty(),
+                                forceRefresh = false,
+                                targetWebView = this
+                            )
+                        }
+                    }
+                )
+            }
+
+            if (loadFailed) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(bgColor)
+                        .padding(horizontal = 32.dp),
+                    verticalArrangement = Arrangement.Center,
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    Text(
+                        text = "页面内容暂时无法显示",
+                        fontSize = 17.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = onBg
                     )
-                    setBackgroundColor(if (isDark) Color.BLACK else Color.WHITE)
-                    settings.apply {
-                        javaScriptEnabled = true
-                        domStorageEnabled = true
-                        databaseEnabled = true
-                        loadsImagesAutomatically = true
-                        mixedContentMode = WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
-                        userAgentString = UserAgent.APP
-                        cacheMode = WebSettings.LOAD_DEFAULT
-                        useWideViewPort = true
-                        loadWithOverviewMode = true
-                        builtInZoomControls = false
-                    }
-                    addJavascriptInterface(bridge, "AndroidBridge")
-                    webChromeClient = object : WebChromeClient() {
-                        override fun onProgressChanged(view: WebView?, newProgress: Int) {
-                            loadProgress = newProgress
-                            if (newProgress >= 95) isLoading = false
-                        }
-                    }
-                    webViewClient = object : WebViewClient() {
-                        override fun shouldInterceptRequest(
-                            view: WebView?,
-                            request: WebResourceRequest?
-                        ): WebResourceResponse? {
-                            val reqUrl = request?.url?.toString() ?: return null
-                            return PageLoader.interceptImageRequest(reqUrl)
-                        }
-
-                        override fun shouldOverrideUrlLoading(
-                            view: WebView?,
-                            request: WebResourceRequest?
-                        ): Boolean {
-                            val target = request?.url?.toString() ?: return false
-                            if (target.contains("/baozimhapp/")) {
-                                loadUrlSmart(target, pushStack = true)
-                                return true
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        text = errorMessage ?: "网络连接异常或渲染进程已回收",
+                        fontSize = 13.sp,
+                        color = onBg.copy(alpha = 0.65f)
+                    )
+                    Spacer(Modifier.height(18.dp))
+                    Button(
+                        onClick = {
+                            navFailureRetryCount = 0
+                            renderRecoveryCount = 0
+                            if (webViewRef == null) {
+                                recreateWebView()
+                            } else {
+                                loadUrlSmart(currentUrl, pushStack = false, forceRefresh = true)
                             }
-                            return false
-                        }
-
-                        override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
-                            isLoading = true
-                            view?.evaluateJavascript(PageLoader.BOOTSTRAP_BRIDGE_JS, null)
-                        }
-
-                        override fun onPageFinished(view: WebView?, url: String?) {
-                            isLoading = false
-                            val wv = view ?: return
-                            wv.evaluateJavascript(PageLoader.BOOTSTRAP_BRIDGE_JS, null)
-                            wv.evaluateJavascript(PageLoader.COVER_BOOST_JS, null)
-                            val activeUrl = url ?: currentUrl
-                            if (activeUrl.contains("/comic/chapter/")) {
-                                wv.evaluateJavascript(PageLoader.getChapterPagerJs(), null)
-                            }
-                        }
+                        },
+                        shape = RoundedCornerShape(20.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = onBg,
+                            contentColor = bgColor
+                        )
+                    ) {
+                        Text("重新加载", fontWeight = FontWeight.SemiBold)
                     }
-                    webViewRef = this
-                    loadUrlSmart(HostResolver.pageUrl(HostResolver.fallbackHomePath), pushStack = true)
                 }
             }
-        )
+        }
     }
 }

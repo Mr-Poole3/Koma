@@ -10,6 +10,8 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.io.ByteArrayInputStream
 import java.io.File
+import java.net.URI
+import java.security.MessageDigest
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 
@@ -83,32 +85,95 @@ object PageLoader {
         }
     }
 
-    suspend fun fetchPage(url: String): Result<LoadedPage> = withContext(Dispatchers.IO) {
+    private const val DISK_CACHE_MAX_AGE_MS = 3L * 24 * 3600 * 1000L
+
+    private fun diskSnapshotFile(url: String): File? {
+        if (!::appContext.isInitialized) return null
+        val dir = File(appContext.cacheDir, "koma-page-html-cache")
+        if (!dir.exists()) dir.mkdirs()
+        val pathKey = runCatching {
+            val u = URI(url)
+            (u.rawPath ?: "/") + (u.rawQuery?.let { "?$it" } ?: "")
+        }.getOrDefault(url)
+        val md = MessageDigest.getInstance("SHA-256").digest(pathKey.toByteArray())
+        val hex = md.joinToString("") { "%02x".format(it) }
+        return File(dir, "$hex.html")
+    }
+
+    private fun writeDiskSnapshot(url: String, html: String) {
+        if (url.contains("/comic/chapter/")) return
+        runCatching {
+            diskSnapshotFile(url)?.writeText(html, Charsets.UTF_8)
+        }
+    }
+
+    private fun readDiskSnapshot(url: String): LoadedPage? {
+        return runCatching {
+            val f = diskSnapshotFile(url) ?: return null
+            if (!f.exists()) return null
+            if (System.currentTimeMillis() - f.lastModified() > DISK_CACHE_MAX_AGE_MS) return null
+            val html = f.readText(Charsets.UTF_8)
+            if (html.length > 512) LoadedPage(html, url) else null
+        }.getOrNull()
+    }
+
+    private fun candidateUrls(url: String): List<String> {
+        val out = mutableListOf(url)
+        val parsed = runCatching { URI(url) }.getOrNull() ?: return out
+        val curHost = parsed.host ?: return out
+        val suffix = (parsed.rawPath ?: "/") + (parsed.rawQuery?.let { "?$it" } ?: "")
+        for (h in HostResolver.pageHosts) {
+            if (h.isNotBlank() && h != curHost) {
+                val alt = "https://$h$suffix"
+                if (alt !in out) out.add(alt)
+            }
+        }
+        return out
+    }
+
+    suspend fun fetchPage(url: String, forceRefresh: Boolean = false): Result<LoadedPage> = withContext(Dispatchers.IO) {
         val now = System.currentTimeMillis()
-        memoryCache[url]?.let { entry ->
-            if (now - entry.timestamp < CACHE_TTL_MS) {
-                return@withContext Result.success(entry.payload)
+        if (!forceRefresh) {
+            memoryCache[url]?.let { entry ->
+                if (now - entry.timestamp < CACHE_TTL_MS) {
+                    return@withContext Result.success(entry.payload)
+                }
             }
         }
 
-        runCatching {
-            val reqBuilder = Request.Builder().url(url)
-            UserAgent.headers(HostResolver.referer).forEach { (k, v) -> reqBuilder.header(k, v) }
-            httpClient.newCall(reqBuilder.build()).execute().use { resp ->
-                if (!resp.isSuccessful) error("HTTP ${resp.code}")
-                val raw = resp.body?.string().orEmpty()
-                if (raw.length < 512 || (!raw.contains("bzmh") && !raw.contains("baozimh"))) {
-                    error("Invalid page body")
+        var lastError: Throwable? = null
+        for (candidate in candidateUrls(url)) {
+            val attempt = runCatching {
+                val reqBuilder = Request.Builder().url(candidate)
+                UserAgent.headers(HostResolver.referer).forEach { (k, v) -> reqBuilder.header(k, v) }
+                httpClient.newCall(reqBuilder.build()).execute().use { resp ->
+                    if (!resp.isSuccessful) error("HTTP ${resp.code}")
+                    val raw = resp.body?.string().orEmpty()
+                    if (raw.length < 512 || (!raw.contains("bzmh") && !raw.contains("baozimh"))) {
+                        error("Invalid page body")
+                    }
+                    val host = resp.request.url.host
+                    val isSearch = candidate.contains("/search")
+                    val isChapter = candidate.contains("/comic/chapter/")
+                    val rewritten = rewriteHtml(raw, host, isSearch, isChapter)
+                    val loaded = LoadedPage(rewritten, candidate)
+                    memoryCache[url] = CacheEntry(loaded, System.currentTimeMillis())
+                    memoryCache[candidate] = CacheEntry(loaded, System.currentTimeMillis())
+                    writeDiskSnapshot(url, rewritten)
+                    loaded
                 }
-                val host = resp.request.url.host
-                val isSearch = url.contains("/search")
-                val isChapter = url.contains("/comic/chapter/")
-                val rewritten = rewriteHtml(raw, host, isSearch, isChapter)
-                val loaded = LoadedPage(rewritten, url)
-                memoryCache[url] = CacheEntry(loaded, System.currentTimeMillis())
-                loaded
             }
+            if (attempt.isSuccess) {
+                return@withContext attempt
+            }
+            lastError = attempt.exceptionOrNull()
         }
+
+        // All hosts failed: fallback to last known good disk HTML snapshot so cold-start never shows a blank screen
+        readDiskSnapshot(url)?.let { snap ->
+            return@withContext Result.success(snap)
+        }
+        Result.failure(lastError ?: IllegalStateException("Page load failed"))
     }
 
     private fun rewriteHtml(
