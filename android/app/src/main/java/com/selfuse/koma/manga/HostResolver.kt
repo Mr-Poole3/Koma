@@ -45,6 +45,13 @@ object HostResolver {
         return "https://$host$cleanPath"
     }
 
+    @Synchronized
+    fun markFailure(host: String) {
+        val current = pageHosts
+        if (current.size <= 1 || !current.contains(host)) return
+        pageHosts = current.filter { it != host } + host
+    }
+
     fun refresh() {
         val names = listOf("app_config.conf", "page_host_list.conf", "res_host_list.conf")
         for (name in names) {
